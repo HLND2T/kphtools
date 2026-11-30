@@ -528,9 +528,13 @@ class TestCodeSigningCertificateBundle(unittest.TestCase):
         self.assertEqual(82, bundle.block_count)
         self.assertEqual(46, len(bundle.certificates))
         self.assertEqual(36, bundle.duplicate_count)
+        raw_bundle = bundle.path.read_bytes()
+        self.assertEqual(hashlib.sha256(raw_bundle).hexdigest().upper(), bundle.sha256)
+        # Git may convert the PEM line endings when checking out on Windows.
+        lf_bundle = raw_bundle.replace(b"\r\n", b"\n")
         self.assertEqual(
-            "4C0BAB3E51710D7A78B7F24166EA3BD69AC70828697E6946945E391E57F7943E",
-            bundle.sha256,
+            "986294222A9CA233BEB6B72EA97D672B4874E1BF16BD3CA5CCB9E4B6E718FFF9",
+            hashlib.sha256(lf_bundle).hexdigest().upper(),
         )
 
     def test_loader_uses_script_relative_path_outside_repository_cwd(self):
