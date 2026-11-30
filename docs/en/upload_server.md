@@ -10,9 +10,9 @@ The server will:
 
 - Accept POST requests at `/upload`.
 - Validate that uploaded files are PE files.
-- Verify that `FileDescription` is `NT Kernel & System`.
-- Preflight the raw PE certificate table before invoking LIEF, then verify each Authenticode signature. The PE authentihash, CMS signer signature, authenticated attributes, countersignature, and RFC 3161 timestamp must be valid.
-- Require the actual signer certificate subject CN to be exactly `Microsoft Windows` and its issuer CN to be exactly `Microsoft Windows Production PCA 2011`.
+- Validate the PE's `OriginalFilename` and its matching `FileDescription`. Supported files are `ntoskrnl.exe`, `ntkrnlmp.exe`, `ntkrla57.exe`, `win32k.sys`, `win32kbase.sys`, `win32kfull.sys`, `win32u.dll`, `fltmgr.sys`, `ci.dll`, and `ntdll.dll`.
+- Preflight the raw PE certificate table before invoking LIEF.
+- Verify either an embedded Authenticode signature or a client-supplied Microsoft catalog signature. Require the actual signer subject CN to be `Microsoft Windows` and its issuer CN to be `Microsoft Windows Production PCA 2011` or `Microsoft Windows Production PCA 2026 RSA2048-SHA256`.
 - Build the signer and timestamp certificate chains using only `ca/windows_code_signing.pem` as the trust-anchor source.
 - Extract `OriginalFilename` and `FileVersion` from `FileResource`.
 - Determine the `x86`, `amd64`, or `arm64` architecture from the PE header.
@@ -41,7 +41,7 @@ All parsing, integrity, identity, timestamp, and trust errors fail closed. Produ
 
 Verification is resource-bounded before and after LIEF parsing. The current policy limits the PE certificate table to 8 MiB, an individual signature to 4 MiB, all signature DER to 8 MiB, total signatures to 16, nested depth to 4, embedded certificates per signature to 64, timestamp values per signature to 16, and certificate-chain search through per-upload shared budgets. Exceeding a limit rejects the upload before storage.
 
-Known policy boundaries remain intentional for this migration: revocation/Windows Disallowed CTL checks are offline and are not performed, and the existing CA bundle still contains multiple public roots. Microsoft identity continues to use the exact signer and issuer CN policy from the previous implementation rather than pinning a Microsoft intermediate fingerprint. CA minimization or fingerprint pinning requires a separate security review.
+Revocation and Windows Disallowed CTL checks are outside the policy. The CA bundle contains multiple public roots. Microsoft identity is checked by exact signer and issuer CN.
 
 ## CA startup preflight
 
@@ -168,10 +168,16 @@ Not found response:
 curl -X POST -H "Content-Type: application/octet-stream" --data-binary "@C:/Windows/System32/ntoskrnl.exe" http://localhost:8000/upload
 ```
 
-- `Content-Type: application/octet-stream` is required.
-- The file size limit is 20 MB.
+For catalog-signed files, submit the PE and its corresponding Microsoft package catalog in the same request:
+
+```bash
+curl -F "file=@win32kbase.sys" -F "catalog=@matching-package.cat" http://localhost:8000/upload
+```
+
+- Multipart uploads require both parts as raw bytes. The server verifies the catalog's signature, timestamp, and SHA-256 Authenticode member digest against the uploaded PE. Only the PE is stored.
+- The PE size limit is 20 MiB and the catalog limit is 4 MiB.
 - Existing target files are not overwritten.
-- The `X-File-Compressed: gzip` header is supported when the payload is gzip-compressed before upload.
+- Binary uploads use `application/octet-stream` and support `X-File-Compressed: gzip` for gzip-compressed payloads.
 
 ## Health check
 

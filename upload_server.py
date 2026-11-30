@@ -37,6 +37,7 @@ import binascii
 import datetime
 import gzip
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -46,22 +47,24 @@ import unicodedata
 import warnings
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from email import policy
+from email.parser import BytesHeaderParser
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol
+from typing import ClassVar, Protocol
 from urllib.parse import parse_qs, urlparse
 
 try:
-    from dotenv import load_dotenv
     import lief
     import pefile
-    from asn1crypto import cms, tsp
+    from asn1crypto import algos, cms, core, tsp
     from cryptography import x509
     from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import dsa, ec, padding, rsa
     from cryptography.utils import CryptographyDeprecationWarning
     from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID, NameOID
+    from dotenv import load_dotenv
 except ImportError as e:
     error_name = getattr(
         e, "name", str(e).split("'")[1] if "'" in str(e) else "unknown"
@@ -78,13 +81,27 @@ lief.logging.disable()
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20MB
 UPLOAD_DIR = "uploads"
 DEFAULT_SYMBOL_DIR = "symbols"
-ALLOW_FILENAME = ["ntoskrnl.exe", "ntkrnlmp.exe", "ntkrla57.exe"]
-ALLOW_FILEDESC = ["NT Kernel & System"]
+PE_FILE_DESCRIPTIONS = {
+    "ntoskrnl.exe": "NT Kernel & System",
+    "ntkrnlmp.exe": "NT Kernel & System",
+    "ntkrla57.exe": "NT Kernel & System",
+    "win32k.sys": "Multi-User Win32 Driver",
+    "win32kbase.sys": "Base Win32k Kernel Driver",
+    "win32kfull.sys": "Full/Desktop Win32k Kernel Driver",
+    "win32u.dll": "Win32u",
+    "fltmgr.sys": "Microsoft Filesystem Filter Manager",
+    "ci.dll": "Code Integrity Module",
+    "ntdll.dll": "NT Layer DLL",
+}
 ALLOW_ARCH = ["x86", "amd64", "arm64"]
 SCRIPT_DIR = Path(__file__).resolve().parent
 WINDOWS_CODE_SIGNING_CA_PATH = SCRIPT_DIR / "ca" / "windows_code_signing.pem"
 EXPECTED_SIGNER_CN = "Microsoft Windows"
 EXPECTED_ISSUER_CN = "Microsoft Windows Production PCA 2011"
+EXPECTED_ISSUER_CNS = {
+    EXPECTED_ISSUER_CN,
+    "Microsoft Windows Production PCA 2026 RSA2048-SHA256",
+}
 MAX_CERTIFICATE_CHAIN_DEPTH = 8
 MAX_CERTIFICATE_CHAIN_CANDIDATES = 128
 MAX_CERTIFICATE_CHAIN_SEARCH_STATES = 1024
@@ -95,6 +112,14 @@ MAX_AUTHENTICODE_SIGNATURES = 16
 MAX_NESTED_SIGNATURES = 8
 MAX_NESTED_SIGNATURE_DEPTH = 4
 MAX_SIGNATURE_DER_SIZE = 4 * 1024 * 1024
+MAX_CATALOG_SIZE = MAX_SIGNATURE_DER_SIZE
+MAX_MULTIPART_HEADERS_SIZE = 8192
+MAX_MULTIPART_SIZE = MAX_FILE_SIZE + MAX_CATALOG_SIZE + 3 * MAX_MULTIPART_HEADERS_SIZE
+CATALOG_CONTENT_OID = "1.3.6.1.4.1.311.10.1"
+CATALOG_LIST_OID = "1.3.6.1.4.1.311.12.1.1"
+CATALOG_MEMBER_V2_OID = "1.3.6.1.4.1.311.12.1.3"
+SPC_INDIRECT_DATA_OID = "1.3.6.1.4.1.311.2.1.4"
+SPC_PE_IMAGE_DATA_OID = "1.3.6.1.4.1.311.2.1.15"
 MAX_TOTAL_SIGNATURE_DER_SIZE = 8 * 1024 * 1024
 MAX_SIGNERS_PER_SIGNATURE = 4
 MAX_UNSIGNED_ATTRIBUTES_PER_SIGNER = 64
@@ -431,8 +456,8 @@ def validate_exists_params(arch, filename, fileversion, sha256):
         return (False, f"Invalid arch: must be one of {ALLOW_ARCH}")
 
     # Validate filename (case-insensitive)
-    if filename.lower() not in [name.lower() for name in ALLOW_FILENAME]:
-        return (False, f"Invalid filename: must be one of {ALLOW_FILENAME}")
+    if filename.lower() not in PE_FILE_DESCRIPTIONS:
+        return (False, f"Invalid filename: must be one of {list(PE_FILE_DESCRIPTIONS)}")
 
     # Validate fileversion format: X.X.X.X where X is ushort (0-65535)
     if not FILEVERSION_PATTERN.match(fileversion):
@@ -471,6 +496,7 @@ def check_file_exists(storage, arch, filename, fileversion, sha256):
             'file_size': int (optional, only if file exists)
         }
     """
+    filename = filename.lower()
     relative_path = build_symbol_path(
         arch,
         filename,
@@ -1424,6 +1450,28 @@ def _collect_signature_timestamp_entries(unsigned_attributes):
     return unique_entries
 
 
+def _verify_cms_timestamps(signer_info, certificate_pairs, trusted_bundle, *, budget):
+    parent_signature = signer_info["signature"].native
+    timestamp_values = []
+    for attribute_oid, value in _collect_signature_timestamp_entries(
+        signer_info["unsigned_attrs"]
+    ):
+        if attribute_oid == MICROSOFT_TIMESTAMP_TOKEN_OID:
+            validation_time = _verify_rfc3161_timestamp_token(
+                value, parent_signature, trusted_bundle, budget=budget
+            )
+        else:
+            validation_time = _verify_pkcs9_countersignature(
+                value,
+                parent_signature,
+                certificate_pairs,
+                trusted_bundle,
+                budget=budget,
+            )
+        timestamp_values.append(validation_time)
+    return tuple(timestamp_values)
+
+
 def _verify_signature_timestamps(signature, trusted_bundle, *, budget=None):
     if budget is None:
         budget = SignatureVerificationBudget()
@@ -1442,35 +1490,14 @@ def _verify_signature_timestamps(signature, trusted_bundle, *, budget=None):
     if len(signer_infos) != 1:
         raise SignaturePolicyError("authenticode_signer_not_unique")
     signer_info = signer_infos[0]
-    parent_signature = signer_info["signature"].native
     certificate_pairs = _cms_certificate_pairs(
         signed_data["certificates"],
         budget=budget,
     )
 
-    timestamp_values = []
-    unsigned_attributes = signer_info["unsigned_attrs"]
-    timestamp_entries = _collect_signature_timestamp_entries(unsigned_attributes)
-    for attribute_oid, value in timestamp_entries:
-        if attribute_oid == MICROSOFT_TIMESTAMP_TOKEN_OID:
-            timestamp_values.append(
-                _verify_rfc3161_timestamp_token(
-                    value,
-                    parent_signature,
-                    trusted_bundle,
-                    budget=budget,
-                )
-            )
-        else:
-            timestamp_values.append(
-                _verify_pkcs9_countersignature(
-                    value,
-                    parent_signature,
-                    certificate_pairs,
-                    trusted_bundle,
-                    budget=budget,
-                )
-            )
+    timestamp_values = _verify_cms_timestamps(
+        signer_info, certificate_pairs, trusted_bundle, budget=budget
+    )
 
     lief_timestamp_count = 0
     lief_signers = list(signature.signers)
@@ -1490,12 +1517,12 @@ def _verify_signature_timestamps(signature, trusted_bundle, *, budget=None):
                     raise SignaturePolicyError("timestamp_value_limit_exceeded")
     if bool(lief_timestamp_count) != bool(timestamp_values):
         raise SignaturePolicyError("timestamp_parser_disagreement")
-    return tuple(timestamp_values)
+    return timestamp_values
 
 
 def _nested_authenticode_signature(attribute):
     if isinstance(attribute, lief.PE.MsSpcNestedSignature):
-        return attribute.sig
+        return attribute.signature
     return None
 
 
@@ -1539,6 +1566,14 @@ def _iter_authenticode_signatures(binary):
                 if nested_signature_count > MAX_NESTED_SIGNATURES:
                     raise SignaturePolicyError("nested_signature_count_limit_exceeded")
                 pending.append((nested_signature, depth + 1))
+
+
+def _require_windows_code_signer(certificate):
+    if _single_common_name(certificate.subject) != EXPECTED_SIGNER_CN:
+        raise SignaturePolicyError("signer_common_name_mismatch")
+    if _single_common_name(certificate.issuer) not in EXPECTED_ISSUER_CNS:
+        raise SignaturePolicyError("issuer_common_name_mismatch")
+    _require_code_signing_certificate_profile(certificate)
 
 
 def _verify_authenticode_signature(
@@ -1596,11 +1631,7 @@ def _verify_authenticode_signature(
     ):
         raise SignaturePolicyError("authenticode_signer_certificate_not_unique")
 
-    if _single_common_name(signer_certificate.subject) != EXPECTED_SIGNER_CN:
-        raise SignaturePolicyError("signer_common_name_mismatch")
-    if _single_common_name(signer_certificate.issuer) != EXPECTED_ISSUER_CN:
-        raise SignaturePolicyError("issuer_common_name_mismatch")
-    _require_code_signing_certificate_profile(signer_certificate)
+    _require_windows_code_signer(signer_certificate)
 
     timestamp_values = _verify_signature_timestamps(
         signature,
@@ -1697,26 +1728,24 @@ def verify_pe_file(file_data):
                                             "utf-8", errors="ignore"
                                         )
 
-        # Verify FileDescription is in allowed list
-        if file_description not in ALLOW_FILEDESC:
-            return None
-
-        # Check required fields
         if not original_filename or not file_version:
             return None
 
-        # Verify OriginalFilename is in allowed list
-        if original_filename.lower() not in [name.lower() for name in ALLOW_FILENAME]:
+        original_filename = original_filename.lower()
+        expected_description = PE_FILE_DESCRIPTIONS.get(original_filename)
+        if expected_description is None or file_description != expected_description:
             return None
 
         # Normalize filename: if OriginalFilename is ntkrnlmp.exe, use ntoskrnl.exe
-        if original_filename.lower() == "ntkrnlmp.exe":
+        if original_filename == "ntkrnlmp.exe":
             original_filename = "ntoskrnl.exe"
 
         # Clean file version: remove content in parentheses if present
         # Example: "10.0.26100.7462 (WinBuild.160101.0800)" -> "10.0.26100.7462"
         if "(" in file_version:
             file_version = file_version.split("(")[0].strip()
+        if not FILEVERSION_PATTERN.fullmatch(file_version):
+            return None
 
         # Determine architecture
         machine = pe.FILE_HEADER.Machine
@@ -1924,6 +1953,165 @@ def verify_signature(file_data):
     return False
 
 
+class _CatalogMember(core.Sequence):
+    _fields: ClassVar = [
+        ("identifier", core.OctetString),
+        ("attributes", cms.CMSAttributes),
+    ]
+
+
+class _CatalogMembers(core.SequenceOf):
+    _child_spec = _CatalogMember
+
+
+class _CatalogUsage(core.SequenceOf):
+    _child_spec = core.ObjectIdentifier
+
+
+class _CatalogMemberAlgorithm(core.Sequence):
+    _fields: ClassVar = [
+        ("oid", core.ObjectIdentifier),
+        ("parameters", core.Null, {"optional": True}),
+    ]
+
+
+class _CatalogList(core.Sequence):
+    _fields: ClassVar = [
+        ("usage", _CatalogUsage),
+        ("identifier", core.OctetString),
+        ("effective_date", core.UTCTime),
+        ("member_algorithm", _CatalogMemberAlgorithm),
+        ("members", _CatalogMembers),
+        ("extensions", core.Any, {"optional": True}),
+    ]
+
+
+class _SpcAttribute(core.Sequence):
+    _fields: ClassVar = [
+        ("oid", core.ObjectIdentifier),
+        ("value", core.Any, {"optional": True}),
+    ]
+
+
+class _SpcIndirectData(core.Sequence):
+    _fields: ClassVar = [("data", _SpcAttribute), ("message_digest", algos.DigestInfo)]
+
+
+def _require_catalog_pe_member(catalog_list, file_data):
+    if (
+        CATALOG_LIST_OID not in (oid.dotted for oid in catalog_list["usage"])
+        or catalog_list["member_algorithm"]["oid"].dotted != CATALOG_MEMBER_V2_OID
+    ):
+        raise SignaturePolicyError("unsupported_catalog_member_format")
+
+    _preflight_pe_certificate_table(file_data)
+    binary = lief.PE.parse(file_data)
+    if binary is None:
+        raise SignaturePolicyError("catalog_pe_parse_failed")
+    pe_digest = bytes(binary.authentihash_sha256)
+    if len(pe_digest) != hashlib.sha256().digest_size:
+        raise SignaturePolicyError("catalog_pe_hash_failed")
+
+    members = [
+        member
+        for member in catalog_list["members"]
+        if member["identifier"].native == pe_digest
+    ]
+    if len(members) != 1:
+        raise SignaturePolicyError("catalog_pe_member_not_unique")
+    signed_member = _single_cms_attribute_value(
+        members[0]["attributes"], SPC_INDIRECT_DATA_OID, "catalog_member_data_invalid"
+    )
+    indirect_data = _SpcIndirectData.load(signed_member.dump(), strict=True)
+    digest_info = indirect_data["message_digest"]
+    if (
+        indirect_data["data"]["oid"].dotted != SPC_PE_IMAGE_DATA_OID
+        or digest_info["digest_algorithm"]["algorithm"].native != "sha256"
+        or not hmac.compare_digest(digest_info["digest"].native, pe_digest)
+    ):
+        raise SignaturePolicyError("catalog_pe_digest_mismatch")
+
+
+def _verify_catalog(file_data, catalog_data, trusted_bundle):
+    if not 0 < len(catalog_data) <= MAX_CATALOG_SIZE:
+        raise SignaturePolicyError("catalog_size_invalid")
+    content_info = cms.ContentInfo.load(catalog_data, strict=True)
+    if content_info["content_type"].native != "signed_data":
+        raise SignaturePolicyError("catalog_not_signed_data")
+    signed_data = content_info["content"]
+    encapsulated = signed_data["encap_content_info"]
+    if (
+        signed_data["version"].native != "v1"
+        or encapsulated["content_type"].dotted != CATALOG_CONTENT_OID
+    ):
+        raise SignaturePolicyError("unsupported_catalog_content_type")
+    catalog_content = encapsulated["content"].parsed.untag()
+    catalog_list = _CatalogList.load(catalog_content.dump(), strict=True)
+    # Microsoft catalogs sign the contents octets of the PKCS#7 CTL SEQUENCE.
+    signed_content = catalog_content.contents
+
+    signers = signed_data["signer_infos"]
+    if len(signers) != 1:
+        raise SignaturePolicyError("catalog_signer_not_unique")
+    signer_info = signers[0]
+    if signer_info["digest_algorithm"]["algorithm"].native != "sha256":
+        raise SignaturePolicyError("unsupported_catalog_digest_algorithm")
+    attributes = signer_info["signed_attrs"]
+    content_type = _single_cms_attribute_value(
+        attributes, "1.2.840.113549.1.9.3", "catalog_signed_content_type_invalid"
+    )
+    content_digest = _single_cms_attribute_value(
+        attributes, "1.2.840.113549.1.9.4", "catalog_signed_digest_invalid"
+    )
+    if content_type.dotted != CATALOG_CONTENT_OID or not hmac.compare_digest(
+        content_digest.native, hashlib.sha256(signed_content).digest()
+    ):
+        raise SignaturePolicyError("catalog_signed_content_mismatch")
+
+    budget = SignatureVerificationBudget()
+    certificate_pairs = _cms_certificate_pairs(
+        signed_data["certificates"], budget=budget
+    )
+    signer = _find_cms_signer_certificate(signer_info, certificate_pairs)
+    _require_windows_code_signer(signer)
+    _verify_cms_signer_signature(signer_info, signer, signed_content)
+    timestamps = _verify_cms_timestamps(
+        signer_info, certificate_pairs, trusted_bundle, budget=budget
+    )
+    if not timestamps:
+        raise SignaturePolicyError("catalog_timestamp_missing")
+    intermediates = [cert for _, cert in certificate_pairs if cert != signer]
+    for timestamp in timestamps:
+        if (
+            _build_trusted_certificate_chain(
+                signer,
+                intermediates,
+                trusted_bundle,
+                timestamp,
+                required_extended_key_usage=ExtendedKeyUsageOID.CODE_SIGNING,
+                budget=budget,
+            )
+            is None
+        ):
+            raise SignaturePolicyError("catalog_signer_not_trusted")
+
+    _require_catalog_pe_member(catalog_list, file_data)
+
+
+def verify_catalog_signature(file_data, catalog_data):
+    try:
+        if _WINDOWS_CODE_SIGNING_CA_BUNDLE is None:
+            raise SignaturePolicyError("ca_preflight_not_completed")
+        _verify_catalog(file_data, catalog_data, _WINDOWS_CODE_SIGNING_CA_BUNDLE)
+        return True
+    except SignaturePolicyError as error:
+        reason = str(error)
+    except Exception as error:  # noqa: BLE001 - untrusted CMS must fail closed.
+        reason = f"catalog_verification_exception_{type(error).__name__}"
+    _log_signature_rejection(hashlib.sha256(file_data).hexdigest(), "catalog", reason)
+    return False
+
+
 def save_file(file_data, file_name, file_version, arch, storage):
     """
     Save file to target directory.
@@ -1953,6 +2141,62 @@ def save_file(file_data, file_name, file_version, arch, storage):
         file_hash,
     )
     return (success, message, status_code, file_hash)
+
+
+class MultipartSizeError(ValueError):
+    pass
+
+
+def _parse_multipart_upload(body, content_type):
+    parser = BytesHeaderParser(policy=policy.default)
+    if "\r" in content_type or "\n" in content_type:
+        raise ValueError("Invalid multipart Content-Type")
+    content_header = parser.parsebytes(
+        b"Content-Type: " + content_type.encode("ascii") + b"\r\n\r\n"
+    )["Content-Type"]
+    boundary = content_header.params.get("boundary", "")
+    if content_header.defects or not re.fullmatch(
+        r"[0-9A-Za-z'()+_,./:=? -]{0,69}[0-9A-Za-z'()+_,./:=?-]", boundary
+    ):
+        raise ValueError("Invalid multipart boundary")
+
+    marker = b"--" + boundary.encode("ascii")
+    opening = marker + b"\r\n"
+    if not body.startswith(opening):
+        raise ValueError("Invalid multipart opening boundary")
+    delimiter = rb"\r\n" + re.escape(marker) + rb"(\r\n|--(?:\r\n)?\Z)"
+    parts = re.split(delimiter, body[len(opening) :], maxsplit=3)
+    if len(parts) != 5 or parts[1] != b"\r\n" or parts[4]:
+        raise ValueError("Expected two multipart parts and a closing boundary")
+    if parts[3] not in (b"--", b"--\r\n"):
+        raise ValueError("Invalid multipart closing boundary")
+
+    uploads = {}
+    limits = {"file": MAX_FILE_SIZE, "catalog": MAX_CATALOG_SIZE}
+    for part in (parts[0], parts[2]):
+        header_end = part.find(b"\r\n\r\n", 0, MAX_MULTIPART_HEADERS_SIZE)
+        if header_end < 0:
+            raise ValueError("Invalid multipart part headers")
+        headers = parser.parsebytes(part[: header_end + 4])
+        dispositions = headers.get_all("Content-Disposition", [])
+        if (
+            headers.defects
+            or len(dispositions) != 1
+            or dispositions[0].defects
+            or dispositions[0].content_disposition != "form-data"
+            or "Content-Transfer-Encoding" in headers
+        ):
+            raise ValueError("Invalid multipart part headers")
+        name = dispositions[0].params.get("name")
+        if name not in limits or name in uploads:
+            raise ValueError("Expected one file part and one catalog part")
+        payload = part[header_end + 4 :]
+        if not payload:
+            raise ValueError("Multipart parts must be nonempty")
+        if len(payload) > limits[name]:
+            raise MultipartSizeError(f"Multipart {name} part is too large")
+        uploads[name] = payload
+    return uploads["file"], uploads["catalog"]
 
 
 class UploadHandler(http.server.BaseHTTPRequestHandler):
@@ -2098,33 +2342,35 @@ class UploadHandler(http.server.BaseHTTPRequestHandler):
             self.send_json_response(404, "Not Found")
             return
 
-        # Check content length
+        content_type = self.headers.get("Content-Type", "")
+        media_type = content_type.partition(";")[0].strip().lower()
+        multipart = media_type == "multipart/form-data"
+        compression_type = self.headers.get("X-File-Compressed", "").strip().lower()
+        if multipart and compression_type:
+            self.send_json_response(400, "Multipart uploads must use raw bytes")
+            return
+        if not multipart and media_type not in ("application/octet-stream", ""):
+            self.send_json_response(
+                400,
+                "Content-Type must be application/octet-stream or multipart/form-data",
+            )
+            return
+
         try:
             content_length = int(self.headers.get("Content-Length", 0))
         except ValueError:
             self.send_json_response(400, "Invalid Content-Length")
             return
 
-        if content_length > MAX_FILE_SIZE:
+        body_limit = MAX_MULTIPART_SIZE if multipart else MAX_FILE_SIZE
+        if content_length > body_limit:
             self.send_json_response(
-                413, f"File too large (max {MAX_FILE_SIZE / (1024 * 1024)}MB)"
+                413, f"Request body too large (max {body_limit} bytes)"
             )
             return
 
-        if content_length == 0:
+        if content_length <= 0:
             self.send_json_response(400, "No file data")
-            return
-
-        # Check Content-Type and handle accordingly
-        content_type = self.headers.get("Content-Type", "").lower()
-
-        # Only accept application/octet-stream or empty Content-Type
-        if not (
-            content_type.startswith("application/octet-stream") or content_type == ""
-        ):
-            self.send_json_response(
-                400, "Content-Type must be application/octet-stream"
-            )
             return
 
         # Read file data directly from request body
@@ -2138,19 +2384,26 @@ class UploadHandler(http.server.BaseHTTPRequestHandler):
             self.send_json_response(400, "Failed to read file data")
             return
 
-        # Verify file size does not exceed maximum allowed size (compressed size)
-        if len(file_data) > MAX_FILE_SIZE:
-            self.send_json_response(
-                413, f"File too large (max {MAX_FILE_SIZE / (1024 * 1024)}MB)"
-            )
+        if len(file_data) != content_length:
+            self.send_json_response(400, "Incomplete request body")
             return
 
-        # Handle optional gzip compression indicated by header
-        compression_type = self.headers.get("X-File-Compressed", "").strip().lower()
-        if compression_type == "gzip":
+        if multipart:
             try:
-                file_data = gzip.decompress(file_data)
-            except OSError as e:
+                file_data, catalog_data = _parse_multipart_upload(
+                    file_data, content_type
+                )
+            except MultipartSizeError as error:
+                self.send_json_response(413, str(error))
+                return
+            except ValueError as error:
+                self.send_json_response(400, str(error))
+                return
+        elif compression_type == "gzip":
+            try:
+                with gzip.GzipFile(fileobj=BytesIO(file_data)) as compressed:
+                    file_data = compressed.read(MAX_FILE_SIZE + 1)
+            except (OSError, EOFError) as e:
                 self.send_json_response(400, f"Failed to decompress gzip data: {e}")
                 return
 
@@ -2167,12 +2420,16 @@ class UploadHandler(http.server.BaseHTTPRequestHandler):
         if not pe_info:
             self.send_json_response(
                 400,
-                "Invalid PE file or FileDescription does not match 'NT Kernel & System'",
+                "Invalid PE file or unsupported PE metadata",
             )
             return
 
-        # Verify digital signature
-        if not verify_signature(file_data):
+        signature_valid = (
+            verify_catalog_signature(file_data, catalog_data)
+            if multipart
+            else verify_signature(file_data)
+        )
+        if not signature_valid:
             self.send_json_response(
                 400,
                 "Digital signature verification failed or does not match requirements",
