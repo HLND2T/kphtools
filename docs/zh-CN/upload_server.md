@@ -10,9 +10,9 @@
 
 - 接受 `/upload` 的 POST 请求。
 - 校验上传文件是否为 PE 文件。
-- 验证 `FileDescription` 是否为 `NT Kernel & System`。
-- 在调用 LIEF 前预检原始 PE certificate table，然后校验每个 Authenticode 签名。PE authentihash、CMS signer signature、authenticated attributes、countersignature 和 RFC 3161 timestamp 都必须有效。
-- 要求实际 signer certificate 的 subject CN 必须精确为 `Microsoft Windows`，issuer CN 必须精确为 `Microsoft Windows Production PCA 2011`。
+- 校验 PE 的 `OriginalFilename` 及对应的 `FileDescription`。支持 `ntoskrnl.exe`、`ntkrnlmp.exe`、`ntkrla57.exe`、`win32k.sys`、`win32kbase.sys`、`win32kfull.sys`、`win32u.dll`、`fltmgr.sys`、`ci.dll` 和 `ntdll.dll`。
+- 在调用 LIEF 前预检原始 PE certificate table，随后验证 PE 内嵌签名或客户端提供的 Microsoft 目录签名。
+- 签名证书的 subject CN 必须为 `Microsoft Windows`，issuer CN 必须为 `Microsoft Windows Production PCA 2011` 或 `Microsoft Windows Production PCA 2026 RSA2048-SHA256`。
 - 仅使用 `ca/windows_code_signing.pem` 作为 trust-anchor 来源构建 signer 和 timestamp certificate chain。
 - 从 `FileResource` 中提取 `OriginalFilename` 和 `FileVersion`。
 - 根据 PE header 判断 `x86`、`amd64` 或 `arm64` 架构。
@@ -41,7 +41,7 @@ LIEF `0.17.6` 执行每个签名的 Authenticode 完整性和 authentihash 校�
 
 LIEF 解析前后都会进行资源限制。当前策略将 PE certificate table 限制为 8 MiB，单个签名限制为 4 MiB，所有签名 DER 限制为 8 MiB，签名总数限制为 16，嵌套深度限制为 4，每个签名的嵌入证书数限制为 64，每个签名的 timestamp 值限制为 16，并通过每次上传共享的预算限制 certificate-chain 搜索。超过任一限制会在存储前拒绝上传。
 
-本次迁移中以下策略边界是有意保留的：撤销/Windows Disallowed CTL 检查为离线状态，因此不会执行；现有 CA bundle 仍包含多个 public root。Microsoft 身份继续使用之前实现中的 signer/issuer CN 精确匹配策略，而不是固定 Microsoft intermediate fingerprint。CA 最小化或 fingerprint pinning 需要单独的安全评审。
+信任策略不包含证书撤销检查或 Windows Disallowed CTL 检查。CA bundle 包含多个公共根证书。服务端按精确匹配的 signer 和 issuer CN 验证 Microsoft 身份。
 
 ## CA 启动预检
 
@@ -168,10 +168,16 @@ curl "http://localhost:8000/exists?filename=ntoskrnl.exe&arch=amd64&fileversion=
 curl -X POST -H "Content-Type: application/octet-stream" --data-binary "@C:/Windows/System32/ntoskrnl.exe" http://localhost:8000/upload
 ```
 
-- 必须使用 `Content-Type: application/octet-stream`。
-- 文件大小上限为 20 MB。
+对于使用目录签名的文件，在同一请求中提交 PE 和对应的 Microsoft 软件包目录：
+
+```bash
+curl -F "file=@win32kbase.sys" -F "catalog=@matching-package.cat" http://localhost:8000/upload
+```
+
+- multipart 的两个部件都使用原始字节。服务端验证目录签名和时间戳，并比对目录条目中的 SHA-256 Authenticode 摘要和上传 PE 的摘要。服务端只保存 PE。
+- PE 大小上限为 20 MiB，目录大小上限为 4 MiB。
 - 不会覆盖已有目标文件。
-- 支持 `X-File-Compressed: gzip` header，此时上传 payload 必须先经过 gzip 压缩。
+- 直接上传二进制文件时使用 `application/octet-stream`。已压缩的文件可以使用 `X-File-Compressed: gzip`。
 
 ## 健康检查
 

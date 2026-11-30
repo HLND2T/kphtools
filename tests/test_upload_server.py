@@ -7,6 +7,7 @@ import unittest
 from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 import alibabacloud_oss_v2 as real_oss
@@ -527,9 +528,13 @@ class TestCodeSigningCertificateBundle(unittest.TestCase):
         self.assertEqual(82, bundle.block_count)
         self.assertEqual(46, len(bundle.certificates))
         self.assertEqual(36, bundle.duplicate_count)
+        raw_bundle = bundle.path.read_bytes()
+        self.assertEqual(hashlib.sha256(raw_bundle).hexdigest().upper(), bundle.sha256)
+        # Git may convert the PEM line endings when checking out on Windows.
+        lf_bundle = raw_bundle.replace(b"\r\n", b"\n")
         self.assertEqual(
-            "4C0BAB3E51710D7A78B7F24166EA3BD69AC70828697E6946945E391E57F7943E",
-            bundle.sha256,
+            "986294222A9CA233BEB6B72EA97D672B4874E1BF16BD3CA5CCB9E4B6E718FFF9",
+            hashlib.sha256(lf_bundle).hexdigest().upper(),
         )
 
     def test_loader_uses_script_relative_path_outside_repository_cwd(self):
@@ -1633,6 +1638,67 @@ class TestSignatureResourceLimits(unittest.TestCase):
 
 
 class TestPeMetadataValidation(unittest.TestCase):
+    def test_supported_filename_description_pairs_and_lookup(self):
+        cases = {
+            "ntkrnlmp.exe": "NT Kernel & System",
+            "ntkrla57.exe": "NT Kernel & System",
+            "win32k.sys": "Multi-User Win32 Driver",
+            "win32kbase.sys": "Base Win32k Kernel Driver",
+            "win32kfull.sys": "Full/Desktop Win32k Kernel Driver",
+            "win32u.dll": "Win32u",
+            "fltmgr.sys": "Microsoft Filesystem Filter Manager",
+            "ci.dll": "Code Integrity Module",
+            "ntdll.dll": "NT Layer DLL",
+        }
+        arch = "amd64"
+        version = "10.0.26100.9974"
+        file_hash = "a" * 64
+        for name, description in cases.items():
+            with self.subTest(name=name):
+                table = SimpleNamespace(
+                    entries={
+                        b"OriginalFilename": name.upper().encode(),
+                        b"FileDescription": description.encode(),
+                        b"FileVersion": (version + " (WinBuild.160101.0800)").encode(),
+                    }
+                )
+                pe = Mock(
+                    FileInfo=[
+                        [SimpleNamespace(Key=b"StringFileInfo", StringTable=[table])]
+                    ],
+                    FILE_HEADER=SimpleNamespace(
+                        Machine=upload_server.pefile.MACHINE_TYPE[
+                            "IMAGE_FILE_MACHINE_AMD64"
+                        ]
+                    ),
+                )
+                canonical_name = "ntoskrnl.exe" if name == "ntkrnlmp.exe" else name
+                with patch.object(upload_server.pefile, "PE", return_value=pe):
+                    self.assertEqual(
+                        {
+                            "file_name": canonical_name,
+                            "file_version": version,
+                            "arch": arch,
+                        },
+                        upload_server.verify_pe_file(b"PE"),
+                    )
+                    table.entries[b"FileDescription"] = b"Unsupported description"
+                    self.assertIsNone(upload_server.verify_pe_file(b"PE"))
+                self.assertEqual(
+                    (True, None),
+                    upload_server.validate_exists_params(
+                        arch, name.upper(), version, file_hash
+                    ),
+                )
+                storage = RecordingStorage()
+                result = upload_server.check_file_exists(
+                    storage, arch, name.upper(), version, file_hash
+                )
+                self.assertEqual(name, result["filename"])
+                self.assertEqual(
+                    f"{arch}/{name}.{version}/{file_hash}/{name}", storage.stat_path
+                )
+
     def test_parser_exception_log_is_bounded(self):
         file_data = b"not a PE"
         stderr = StringIO()
@@ -1651,6 +1717,210 @@ class TestPeMetadataValidation(unittest.TestCase):
         self.assertIn("pe_parse_exception_RuntimeError", log_output)
         self.assertNotIn("secret parser detail", log_output)
         self.assertNotIn("forged log line", log_output)
+
+
+class TestCatalogUpload(unittest.TestCase):
+    metadata: ClassVar = {
+        "file_name": "win32kbase.sys",
+        "file_version": "10.0.26100.9974",
+        "arch": "amd64",
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.file_data = TestSignatureResourceLimits.make_pe_with_certificate_payloads(
+            b"test certificate table entry"
+        )
+        cls.catalog, cls.bundle = cls.make_catalog(cls.file_data)
+
+    @staticmethod
+    def make_catalog(file_data):
+        chain = make_test_chain()
+        certificates = [
+            asn1_x509.Certificate.load(cert.public_bytes(serialization.Encoding.DER))
+            for cert in (chain.leaf, chain.intermediate)
+        ]
+        leaf = certificates[0]
+        digest = bytes(upload_server.lief.PE.parse(file_data).authentihash_sha256)
+        member = upload_server._SpcIndirectData(
+            {
+                "data": {"oid": upload_server.SPC_PE_IMAGE_DATA_OID},
+                "message_digest": {
+                    "digest_algorithm": {"algorithm": "sha256"},
+                    "digest": digest,
+                },
+            }
+        )
+        catalog = upload_server._CatalogList(
+            {
+                "usage": [upload_server.CATALOG_LIST_OID],
+                "identifier": b"test catalog",
+                "effective_date": TEST_TIME,
+                "member_algorithm": {"oid": upload_server.CATALOG_MEMBER_V2_OID},
+                "members": [
+                    {
+                        "identifier": digest,
+                        "attributes": [
+                            {
+                                "type": upload_server.SPC_INDIRECT_DATA_OID,
+                                "values": [member],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+        signed_attrs = cms.CMSAttributes(
+            [
+                {"type": "content_type", "values": [upload_server.CATALOG_CONTENT_OID]},
+                {
+                    "type": "message_digest",
+                    "values": [hashlib.sha256(catalog.contents).digest()],
+                },
+            ]
+        )
+        signature = chain.leaf_key.sign(
+            signed_attrs.dump(), padding.PKCS1v15(), hashes.SHA256()
+        )
+        timestamp = build_rfc3161_timestamp_token(signature)
+        signed_data = cms.SignedData(
+            {
+                "version": "v1",
+                "digest_algorithms": [{"algorithm": "sha256"}],
+                "encap_content_info": cms.ContentInfo(
+                    {
+                        "content_type": upload_server.CATALOG_CONTENT_OID,
+                        "content": catalog.retag({"explicit": 0}),
+                    }
+                ),
+                "certificates": certificates,
+                "signer_infos": [
+                    {
+                        "version": "v1",
+                        "sid": {
+                            "issuer_and_serial_number": {
+                                "issuer": leaf.issuer,
+                                "serial_number": leaf.serial_number,
+                            }
+                        },
+                        "digest_algorithm": {"algorithm": "sha256"},
+                        "signed_attrs": signed_attrs,
+                        "signature_algorithm": {"algorithm": "rsassa_pkcs1v15"},
+                        "signature": signature,
+                        "unsigned_attrs": [
+                            {
+                                "type": upload_server.MICROSOFT_TIMESTAMP_TOKEN_OID,
+                                "values": [timestamp.token],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+        return (
+            cms.ContentInfo(
+                {"content_type": "signed_data", "content": signed_data}
+            ).dump(),
+            make_bundle(chain.root, timestamp.root),
+        )
+
+    def upload(self, *parts, bundle=None, declared_length=None):
+        boundary = b"MixedCaseTestBoundary"
+        chunks = [
+            b"--"
+            + boundary
+            + b"\r\n"
+            + b'Content-Disposition: form-data; name="'
+            + name
+            + b'"\r\n'
+            + b"Content-Type: application/octet-stream\r\n\r\n"
+            + data
+            + b"\r\n"
+            for name, data in parts
+        ]
+        body = b"".join(chunks) + b"--" + boundary + b"--\r\n"
+        handler = object.__new__(upload_server.UploadHandler)
+        handler.path = "/upload"
+        handler.storage = RecordingStorage()
+        handler.headers = {
+            "Content-Length": str(declared_length or len(body)),
+            "Content-Type": f'multipart/form-data; boundary="{boundary.decode()}"',
+        }
+        handler.rfile = BytesIO(body)
+        handler.send_json_response = Mock()
+        with (
+            patch.object(
+                upload_server, "_WINDOWS_CODE_SIGNING_CA_BUNDLE", bundle or self.bundle
+            ),
+            patch.object(upload_server, "verify_pe_file", return_value=self.metadata),
+            patch("sys.stderr", new_callable=StringIO),
+        ):
+            handler.do_POST()
+        return handler.send_json_response.call_args.args, handler.storage.saved
+
+    def test_valid_catalog_stores_only_pe(self):
+        response, saved = self.upload(
+            (b"catalog", self.catalog), (b"file", self.file_data)
+        )
+        self.assertEqual(200, response[0])
+        self.assertEqual(self.metadata["file_name"], response[2]["file_name"])
+        digest = hashlib.sha256(self.file_data).hexdigest()
+        self.assertEqual(
+            [
+                (
+                    f"amd64/win32kbase.sys.10.0.26100.9974/{digest}/win32kbase.sys",
+                    self.file_data,
+                    digest,
+                )
+            ],
+            saved,
+        )
+
+    def test_tampered_or_untrusted_uploads_are_rejected_before_storage(self):
+        tampered_pe = bytearray(self.file_data)
+        tampered_pe[64] ^= 1
+        wrong_catalog, wrong_bundle = self.make_catalog(bytes(tampered_pe))
+        tampered_catalog = self.catalog.replace(b"test catalog", b"Test catalog", 1)
+        for file_data, catalog, bundle in (
+            (bytes(tampered_pe), self.catalog, self.bundle),
+            (self.file_data, wrong_catalog, wrong_bundle),
+            (self.file_data, tampered_catalog, self.bundle),
+            (self.file_data, self.catalog, make_bundle(self.bundle.certificates[1])),
+            (self.file_data, self.catalog, make_bundle(self.bundle.certificates[0])),
+        ):
+            response, saved = self.upload(
+                (b"file", file_data), (b"catalog", catalog), bundle=bundle
+            )
+            self.assertEqual(400, response[0])
+            self.assertEqual([], saved)
+
+    def test_multipart_requires_one_nonempty_part_of_each_kind(self):
+        for parts in (
+            [(b"file", self.file_data)],
+            [(b"file", self.file_data), (b"file", self.file_data)],
+            [(b"file", self.file_data), (b"catalog", b"")],
+            [
+                (b"file", self.file_data),
+                (b"catalog", self.catalog),
+                (b"extra", b"extra"),
+            ],
+        ):
+            response, saved = self.upload(*parts)
+            self.assertEqual(400, response[0])
+            self.assertEqual([], saved)
+
+    def test_multipart_size_limits(self):
+        parts = ((b"file", self.file_data), (b"catalog", self.catalog))
+        for limit in ("MAX_FILE_SIZE", "MAX_CATALOG_SIZE"):
+            with patch.object(upload_server, limit, 1):
+                response, saved = self.upload(*parts)
+                self.assertEqual(413, response[0])
+                self.assertEqual([], saved)
+        response, saved = self.upload(
+            *parts, declared_length=upload_server.MAX_MULTIPART_SIZE + 1
+        )
+        self.assertEqual(413, response[0])
+        self.assertEqual([], saved)
 
 
 class TestRealAuthenticodeSmoke(unittest.TestCase):
