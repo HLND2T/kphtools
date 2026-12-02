@@ -439,8 +439,12 @@ def sync_oss(symbols: Path, direction: str) -> None:
     config["local_path"] = str(symbols)
     sync = OSSSync(config)
     if direction == "oss2local":
+        msdl_keys = []
         for obj in sync._iter_oss_objects():
             relative = sync._relative_object_path(obj.key)
+            if relative and relative.startswith("msdl/") and relative.endswith(".json"):
+                msdl_keys.append(relative)
+                continue
             if not relative or sync._should_ignore(relative):
                 continue
             # Content-addressed cached PE files already exist virtually in the catalog.
@@ -450,6 +454,8 @@ def sync_oss(symbols: Path, direction: str) -> None:
                 continue
             if not path.is_file() and not sync._download_file(relative):
                 raise RuntimeError(f"OSS input download failed: {relative}")
+        if msdl_keys:
+            sync.consume_msdl(msdl_keys)
     else:
         for path in symbols.rglob("*"):
             if path.is_file() and path.name != ENTRY_NAME:

@@ -21,9 +21,24 @@ class TestInitialSyncProgress(unittest.TestCase):
         sync_client.client = Mock()
         sync_client.bucket_name = "test-bucket"
         sync_client._verification_state = None
+        sync_client.msdl_state = {True: {}, False: {}}
         sync_client._download_tracking_lock = oss_sync_module.threading.Lock()
         sync_client._download_suppression_until = {}
         return sync_client
+
+    def test_pull_processes_msdl_records_after_regular_inputs_without_mirroring_json(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            sync = self._make_sync_client(Path(temp_dir), "oss2local")
+            key = "msdl/ntdll.dll/000000011000.json"
+            obj = Mock(key="symbols/" + key, etag='"etag"')
+            sync._iter_oss_objects = Mock(return_value=[obj])
+            sync.consume_msdl = Mock(return_value={key: ()})
+            sync._download_file = Mock()
+            sync.initial_sync()
+            sync.consume_msdl.assert_called_once_with([key], local=False)
+            sync._download_file.assert_not_called()
+            self.assertTrue(sync.is_synchronized())
+            self.assertFalse((Path(temp_dir) / "msdl").exists())
 
     def test_excludes_dotfile_name_listed_as_extension(self):
         with tempfile.TemporaryDirectory() as temp_dir:

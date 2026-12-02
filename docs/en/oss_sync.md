@@ -14,6 +14,10 @@ Exit codes for `--once`:
 
 One-shot mode does not delete extra files on either side. If a file exists on only one side, verification exits with `1`; use a separate, explicit cleanup process when mirror-style deletion is required.
 
+## Deferred MSDL downloads
+
+CI `oss-pull` and standalone inbound sync consume the upload server's `msdl/` JSON records directly from OSS. Standalone sync also consumes disk-backed records under the configured local symbol directory. Restored catalog markers skip known PE identities. A new record downloads the PE, checks its headers and version resource, and retrieves its CodeView PDB before publishing the PE under its SHA-256 path. The record stays in place. Its optional `materialized` field lets subsequent syncs reuse the content-addressed PE and repair a missing PDB. Individual failed downloads are logged and retried by the next sync. Generic file transfers exclude the record prefix.
+
 ## Install dependencies
 
 Dependencies are managed centrally by the repository root `pyproject.toml` and `uv.lock`:

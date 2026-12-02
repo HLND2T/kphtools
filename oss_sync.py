@@ -144,7 +144,9 @@ class OSSSync:
         
         # 用于存储上次检查时的OSS文件状态
         self.last_oss_files = {}
+        self.msdl_state = {True: {}, False: {}}
         self.running = True
+        self._stop_event = threading.Event()
         self.check_thread = None
         self._verification_state = None
         self._download_tracking_lock = threading.Lock()
@@ -197,6 +199,8 @@ class OSSSync:
     def _should_ignore(self, path):
         """检查是否在排除列表中"""
         path_str = self._convert_path(path)
+        if path_str.startswith("msdl/") or any(part.startswith(".msdl-tmp-") for part in path_str.split("/")):
+            return True
         # 检查路径是否在排除列表中
         if any(path_str.startswith(p) for p in self.config['exclude']):
             return True
@@ -318,9 +322,45 @@ class OSSSync:
             self._download_suppression_until.pop(path_key, None)
             return False
 
+    def consume_msdl(self, keys, *, local=False):
+        from msdl_sync import consume_records
+        from upload_server import DiskStorage, OssStorage
+
+        root = self.config['local_path']
+        storage = (DiskStorage(root) if local else
+                   OssStorage(self.client, oss, self.bucket_name, self.config['oss_path']))
+        return consume_records(root, storage, keys)
+
+    def _sync_msdl_records(self, versions, *, local=False, publish=False):
+        root = self.config['local_path']
+        state = self.msdl_state[local]
+        for key in state.keys() - versions.keys():
+            del state[key]
+        pending = []
+        for key, version in versions.items():
+            previous = state.get(key)
+            if previous and previous[0] == version and all((root / p).is_file() for p in previous[1]):
+                continue
+            pending.append(key)
+        if pending:
+            for key, paths in self.consume_msdl(pending, local=local).items():
+                if publish:
+                    for path in paths:
+                        if not self._should_ignore(path) and not self._upload_file_if_changed(path):
+                            raise RuntimeError(f"OSS publication failed: {path}")
+                state[key] = versions[key], paths
+
+    def _local_msdl_versions(self):
+        root = self.config['local_path']
+        return {p.relative_to(root).as_posix(): p.stat().st_mtime_ns
+                for p in (root / 'msdl').glob('*/*.json')}
+
     def initial_sync(self):
         """初始同步：对比并同步差异"""
         logger.info("Starting initial synchronization...")
+        local_records = self._local_msdl_versions()
+        if local_records:
+            self._sync_msdl_records(local_records, local=True)
         
         # 扫描本地文件
         local_files = {}
@@ -370,11 +410,14 @@ class OSSSync:
 
         # 扫描OSS文件
         oss_files = {}
+        msdl_versions = {}
         for obj in self._iter_oss_objects():
             logger.info(f"OSS object key: {obj.key}")
             logger.info(f"OSS path: {self.config['oss_path']}")
             rel_path = self._relative_object_path(obj.key)
             logger.info(f"Calculated relative path: {rel_path}")
+            if rel_path and rel_path.startswith("msdl/") and rel_path.endswith(".json"):
+                msdl_versions[rel_path] = obj.etag
             if not rel_path or self._should_ignore(rel_path):
                 continue
             
@@ -530,6 +573,9 @@ class OSSSync:
                     logger.info(
                         f"Skipping download of {rel_path} - local file CRC64 matches"
                     )
+
+            if msdl_versions:
+                self._sync_msdl_records(msdl_versions, publish=self.config['sync_direction'] == 'both')
 
         if hashed_file_count:
             logger.info(
@@ -803,15 +849,14 @@ class OSSSync:
 
     def start_continuous_sync(self):
         """启动持续同步线程"""
-        if self.config['sync_direction'] in ['oss2local', 'both']:
-            self.check_thread = threading.Thread(target=self._continuous_sync_loop)
-            self.check_thread.daemon = True
-            self.check_thread.start()
-            logger.info("Started continuous sync thread")
+        self.check_thread = threading.Thread(target=self._continuous_sync_loop, daemon=True)
+        self.check_thread.start()
+        logger.info("Started continuous sync thread")
 
     def stop_continuous_sync(self):
         """停止持续同步"""
         self.running = False
+        self._stop_event.set()
         if self.check_thread:
             self.check_thread.join()
             logger.info("Stopped continuous sync thread")
@@ -820,17 +865,24 @@ class OSSSync:
         """持续同步循环"""
         while self.running:
             try:
-                self._check_oss_changes()
+                direction = self.config['sync_direction']
+                self._sync_msdl_records(self._local_msdl_versions(), local=True,
+                                        publish=direction in ('local2oss', 'both'))
+                if direction in ('oss2local', 'both'):
+                    self._check_oss_changes()
             except Exception as e:
                 logger.error(f"Error in continuous sync loop: {str(e)}")
-            time.sleep(self.config['check_interval'])
+            self._stop_event.wait(self.config['check_interval'])
 
     def _check_oss_changes(self):
         """检查OSS文件变化"""
         current_oss_files = {}
+        msdl_versions = {}
         
         for obj in self._iter_oss_objects():
             rel_path = self._relative_object_path(obj.key)
+            if rel_path and rel_path.startswith("msdl/") and rel_path.endswith(".json"):
+                msdl_versions[rel_path] = obj.etag
             
             if not rel_path or self._should_ignore(rel_path):
                 continue
@@ -872,6 +924,7 @@ class OSSSync:
                     continue
                 self._download_file(rel_path)
 
+        self._sync_msdl_records(msdl_versions, publish=self.config['sync_direction'] == 'both')
         self.last_oss_files = current_oss_files
 
 class SyncEventHandler(FileSystemEventHandler):
