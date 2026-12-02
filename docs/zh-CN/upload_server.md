@@ -144,6 +144,18 @@ OSS 身份需要对配置的 bucket 和 prefix 具有调用 `PutObject` 以及 `
 
 OSS 模式不会回退到磁盘。现有分析工具仍然使用本地 `symbols` 目录，因此这些工具需要的对象必须通过挂载或单独下载获得。
 
+## 上传前查询微软符号服务器
+
+客户端可在计算 SHA-256 之前向 `/msdl` POST 一个 JSON 对象。传入 PE 头的 `TimeDateStamp` 和 `SizeOfImage`，均使用 1 至 8 位十六进制字符串，可带 `0x` 前缀。`size` 范围为 1 至 `0x20000000`。文件名沿用上传白名单，`ntkrnlmp.exe` 会归一化为 `ntoskrnl.exe`。
+
+```bash
+curl -H 'Content-Type: application/json' -d '{"filename":"ntdll.dll","timestamp":"0xA2B84216","size":"0x26C000"}' http://localhost:8000/msdl
+```
+
+收到 HTTP 200 且 `exists: true` 时，响应包含规范下载地址 `msdl_url`，客户端可跳过哈希和上传。未命中、请求出错或旧服务没有该接口时，继续调用 `/exists` 和 `/upload`。命中表示微软提供具有该 PE 头标识的文件，客户端副本的 SHA-256 仍未知。
+
+确认命中的记录持久化为 `msdl/{filename}/{TimeDateStamp:08X}{SizeOfImage:X}.json`。OSS 模式需要该前缀的 `GetObject` 与 `PutObject` 权限。上游明确返回 404 时，进程在内存中缓存一小时。上游或存储暂时不可用时返回 HTTP 503。
+
 ## 检查文件是否存在
 
 ```bash

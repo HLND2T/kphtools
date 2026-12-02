@@ -54,6 +54,8 @@ from pathlib import Path
 from typing import ClassVar, Protocol
 from urllib.parse import parse_qs, urlparse
 
+from msdl_cache import Image, LookupCache, MAX_JSON_BYTES, PE_FILE_DESCRIPTIONS, atomic_write, read_record
+
 try:
     import lief
     import pefile
@@ -81,18 +83,6 @@ lief.logging.disable()
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20MB
 UPLOAD_DIR = "uploads"
 DEFAULT_SYMBOL_DIR = "symbols"
-PE_FILE_DESCRIPTIONS = {
-    "ntoskrnl.exe": "NT Kernel & System",
-    "ntkrnlmp.exe": "NT Kernel & System",
-    "ntkrla57.exe": "NT Kernel & System",
-    "win32k.sys": "Multi-User Win32 Driver",
-    "win32kbase.sys": "Base Win32k Kernel Driver",
-    "win32kfull.sys": "Full/Desktop Win32k Kernel Driver",
-    "win32u.dll": "Win32u",
-    "fltmgr.sys": "Microsoft Filesystem Filter Manager",
-    "ci.dll": "Code Integrity Module",
-    "ntdll.dll": "NT Layer DLL",
-}
 ALLOW_ARCH = ["x86", "amd64", "arm64"]
 SCRIPT_DIR = Path(__file__).resolve().parent
 WINDOWS_CODE_SIGNING_CA_PATH = SCRIPT_DIR / "ca" / "windows_code_signing.pem"
@@ -224,6 +214,12 @@ class StorageError(Exception):
 
 
 class StorageBackend(Protocol):
+    msdl_cache: LookupCache
+
+    def read_record(self, relative_path: str) -> dict | None: ...
+
+    def write_record(self, relative_path: str, record: dict, *, create: bool) -> dict: ...
+
     def stat_file(self, relative_path: str) -> tuple[bool, int | None]:
         """Return whether a file exists and its size when available."""
 
@@ -253,6 +249,19 @@ class DiskStorage:
 
     def __init__(self, symboldir):
         self.symboldir = symboldir
+        self.msdl_cache = LookupCache()
+
+    def read_record(self, relative_path):
+        try:
+            with open(self._target_path(relative_path), "rb") as stream:
+                return read_record(stream)
+        except FileNotFoundError:
+            return None
+
+    def write_record(self, relative_path, record, *, create):
+        path = Path(self._target_path(relative_path))
+        atomic_write(path, json.dumps(record).encode(), create=create)
+        return self.read_record(relative_path) if create else record
 
     def _target_path(self, relative_path):
         return os.path.join(self.symboldir, *relative_path.split("/"))
@@ -303,6 +312,38 @@ class OssStorage:
         self.oss = oss_module
         self.bucket = bucket
         self.prefix = prefix.strip().strip("/")
+        self.msdl_cache = LookupCache()
+
+    def read_record(self, relative_path):
+        try:
+            result = self.client.get_object(self.oss.GetObjectRequest(
+                bucket=self.bucket, key=self._object_key(relative_path)))
+            try:
+                if result.content_length is None or result.content_length > MAX_JSON_BYTES:
+                    raise ValueError("Invalid MSDL record length")
+                return json.loads(result.body.read())
+            finally:
+                result.body.close()
+        except ValueError:
+            raise
+        except Exception as error:
+            error = self._unwrap_error(error)
+            if getattr(error, "code", None) == "NoSuchKey":
+                return None
+            self._raise_storage_error("get_object", error)
+
+    def write_record(self, relative_path, record, *, create):
+        try:
+            self.client.put_object(self.oss.PutObjectRequest(
+                bucket=self.bucket, key=self._object_key(relative_path),
+                body=BytesIO(json.dumps(record).encode()), content_type="application/json",
+                forbid_overwrite=create))
+        except Exception as error:
+            error = self._unwrap_error(error)
+            if create and getattr(error, "status_code", None) == 409:
+                return self.read_record(relative_path)
+            self._raise_storage_error("put_object", error)
+        return record
 
     def _object_key(self, relative_path):
         if self.prefix:
@@ -2336,8 +2377,32 @@ class UploadHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def handle_msdl(self):
+        if self.headers.get_content_type() != "application/json":
+            return self.send_json_response(415, "Expected application/json")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > MAX_JSON_BYTES:
+                return self.send_json_response(413, "MSDL request too large")
+            if length <= 0:
+                raise ValueError("Expected a nonempty request body")
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Incomplete request body")
+            image = Image.parse(json.loads(body))
+        except (ValueError, RecursionError) as error:
+            return self.send_json_response(400, str(error))
+        try:
+            record = self.storage.msdl_cache.lookup(self.storage, image)
+        except (OSError, StorageError, ValueError, RecursionError) as error:
+            print(f"MSDL lookup failed for {image.path}: {error}", file=sys.stderr)
+            return self.send_json_response(503, "MSDL lookup unavailable", {"exists": False})
+        self.send_json_response(200, "MSDL lookup", {**(record or {}), "exists": record is not None})
+
     def do_POST(self):
-        """Handle POST requests to /upload."""
+        """Handle metadata lookups and file uploads."""
+        if self.path == "/msdl":
+            return self.handle_msdl()
         if self.path != "/upload":
             self.send_json_response(404, "Not Found")
             return

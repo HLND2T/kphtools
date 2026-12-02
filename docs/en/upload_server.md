@@ -144,6 +144,18 @@ Uploads use OSS forbid-overwrite semantics. An existing object at the SHA-derive
 
 OSS mode does not fall back to disk. Existing analysis tools still consume a local `symbols` directory, so objects needed by those tools must be mounted or downloaded separately.
 
+## Check the public symbol store before uploading
+
+POST a JSON object to `/msdl` before hashing the local file. Supply the PE header's `TimeDateStamp` and `SizeOfImage` as hexadecimal strings of 1–8 digits, optionally prefixed with `0x`. The image size must be between 1 and `0x20000000`. Use a supported PE filename. The service accepts `ntkrnlmp.exe` as an alias for `ntoskrnl.exe`.
+
+```bash
+curl -H 'Content-Type: application/json' -d '{"filename":"ntdll.dll","timestamp":"0xA2B84216","size":"0x26C000"}' http://localhost:8000/msdl
+```
+
+An HTTP 200 response with `exists: true` includes the canonical `msdl_url`; the client can skip hashing and uploading. For a miss, error, or unavailable endpoint, continue with the usual `/exists` and `/upload` flow. A hit identifies Microsoft's image by its PE headers. It does not establish the SHA-256 of the client's copy.
+
+Confirmed records persist at `msdl/{filename}/{TimeDateStamp:08X}{SizeOfImage:X}.json` in the configured storage. OSS mode requires `GetObject` and `PutObject` for this prefix. Only explicit upstream 404s are cached as misses, in memory for one hour. A transient upstream or storage error returns HTTP 503.
+
 ## Check whether a file exists
 
 ```bash
