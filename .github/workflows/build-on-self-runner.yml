@@ -125,7 +125,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml' -OutFile kphdyn.official.xml
+          Invoke-WebRequest -Uri 'https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml' -OutFile kphdyn.official.xml
           Copy-Item -LiteralPath kphdyn.official.xml -Destination kphdyn.xml -Force
 
       - name: Download latest kphdyn.xml from upstream (Linux)
@@ -133,7 +133,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --show-error --output kphdyn.official.xml https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+          curl --fail --location --show-error --output kphdyn.official.xml https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
           cp kphdyn.official.xml kphdyn.xml
 
       - name: Sync symbols from OSS

@@ -162,7 +162,7 @@ jobs:
           New-Item -ItemType Directory -Path $inputDirectory -Force | Out-Null
 
           Invoke-WebRequest `
-            -Uri "https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml" `
+            -Uri "https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml" `
             -OutFile $inputXml
 
           if (-not (Test-Path -LiteralPath $inputXml -PathType Leaf)) {
@@ -189,7 +189,7 @@ jobs:
           mkdir -p "$(dirname "$input_xml")"
           curl --fail --location --show-error \
             --output "$input_xml" \
-            https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+            https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
           uv run --group ci --frozen python -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$input_xml"
           printf 'PR_INPUT_XML=%s\n' "$input_xml" >> "$GITHUB_ENV"
 

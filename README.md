@@ -2,14 +2,14 @@
 
 [简体中文](README.zh-CN.md)
 
-Several scripts are included to generate offsets for [SystemInformer](https://github.com/winsiderss/systeminformer)'s [kphdyn.xml](https://github.com/winsiderss/systeminformer/blob/master/kphlib/kphdyn.xml), adding your own `struct_offset` or `func_offset` entries. The symbol inventory and analysis workflow can be customized through `config.yaml`.
+Several scripts are included to generate offsets for [SystemInformer](https://github.com/winsiderss/systeminformer)'s [kphdyn.xml](https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml), adding your own `struct_offset` or `func_offset` entries. The symbol inventory and analysis workflow can be customized through `config.yaml`.
 
 ## Quick start
 
 Install the [requirements](docs/en/requirements.md), then run the full pipeline:
 
 ```bash
-curl -O https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+curl --fail --location --remote-name https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 uv run download_symbols.py -fast
 uv run dump_symbols.py
 uv run update_symbols.py

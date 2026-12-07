@@ -16,9 +16,9 @@ Upload server 使用 LIEF、asn1crypto 和 cryptography 的发布 wheel。Ubuntu
 
 ## 获取 kphdyn.xml
 
-- `wget https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml`
-- `curl -O https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml`
-- `powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml' -OutFile kphdyn.xml"`
+- `wget https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml`
+- `curl --fail --location --remote-name https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml`
+- `powershell -Command "Invoke-WebRequest -Uri 'https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml' -OutFile kphdyn.xml"`
 
 ## 下载 PE 与 PDB
 
@@ -130,7 +130,7 @@ LLM_DECOMPILE 相关参数：
 
 ## Jenkins 主工作流参考
 
-- `powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml' -OutFile kphdyn.official.xml"`
+- `powershell -Command "Invoke-WebRequest -Uri 'https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml' -OutFile kphdyn.official.xml"`
 - `copy kphdyn.official.xml kphdyn.xml /y`
 - `uv run python update_symbols.py -xml="%WORKSPACE%\kphdyn.xml" -symboldir="%WORKSPACE%\symbols" -syncfile`
 - `uv sync`

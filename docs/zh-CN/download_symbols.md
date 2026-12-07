@@ -51,17 +51,17 @@ C:\Symbols\amd64\ntoskrnl.exe.10.0.10240.16393\{sha256}\ntkrnlmp.pdb
 使用 `wget`：
 
 ```bash
-wget https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+wget https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 ```
 
 使用 `curl`：
 
 ```bash
-curl -O https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+curl --fail --location --remote-name https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 ```
 
 使用 PowerShell：
 
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml" -OutFile "kphdyn.xml"
+Invoke-WebRequest -Uri "https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml" -OutFile "kphdyn.xml"
 ```
