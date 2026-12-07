@@ -13,7 +13,7 @@ This reference workflow runs every step through Windows Command Prompt.
 ```bat
 @echo Download latest kphdyn.xml from upstream
 
-powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml' -OutFile kphdyn.official.xml"
+powershell -Command "Invoke-WebRequest -Uri 'https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml' -OutFile kphdyn.official.xml"
 
 copy kphdyn.official.xml kphdyn.xml /y
 ```

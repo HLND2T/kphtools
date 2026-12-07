@@ -51,17 +51,17 @@ Continue with [`dump_symbols.py`](dump_symbols.md) after the required PE and PDB
 Using `wget`:
 
 ```bash
-wget https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+wget https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 ```
 
 Using `curl`:
 
 ```bash
-curl -O https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+curl --fail --location --remote-name https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 ```
 
 Using PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml" -OutFile "kphdyn.xml"
+Invoke-WebRequest -Uri "https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml" -OutFile "kphdyn.xml"
 ```

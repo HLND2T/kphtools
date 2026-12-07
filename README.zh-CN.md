@@ -2,14 +2,14 @@
 
 [English README](README.md)
 
-本项目包含多个脚本，用于为 [SystemInformer](https://github.com/winsiderss/systeminformer) 的 [`kphdyn.xml`](https://github.com/winsiderss/systeminformer/blob/master/kphlib/kphdyn.xml) 生成 offset，并添加自定义的 `struct_offset` 或 `func_offset` 条目。符号清单和分析流程可以通过 `config.yaml` 定制。
+本项目包含多个脚本，用于为 [SystemInformer](https://github.com/winsiderss/systeminformer) 的 [`kphdyn.xml`](https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml) 生成 offset，并添加自定义的 `struct_offset` 或 `func_offset` 条目。符号清单和分析流程可以通过 `config.yaml` 定制。
 
 ## 快速开始
 
 先安装[依赖](docs/zh-CN/requirements.md)，然后运行完整流水线：
 
 ```bash
-curl -O https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+curl --fail --location --remote-name https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 uv run download_symbols.py -fast
 uv run dump_symbols.py
 uv run update_symbols.py

@@ -33,7 +33,7 @@ Agent/LLM 配置。确认 `command -v idalib-mcp` 在 runner 环境中解析为 
 export KPHTOOLS_SYMBOLDIR="$HOME/kphtools-linux-data/symbols"
 mkdir -p "$HOME/kphtools-linux-data"
 curl --fail --location --output "$HOME/kphtools-linux-data/kphdyn.xml" \
-  https://raw.githubusercontent.com/winsiderss/systeminformer/refs/heads/master/kphlib/kphdyn.xml
+  https://github.com/winsiderss/si-dyndata/releases/latest/download/kphdyn.xml
 uv run --frozen python download_symbols.py "-xml=$HOME/kphtools-linux-data/kphdyn.xml" -arch=amd64
 uv run --frozen python dump_symbols.py -arch=amd64 -debug
 uv run --frozen python update_symbols.py "-xml=$HOME/kphtools-linux-data/kphdyn.xml"
