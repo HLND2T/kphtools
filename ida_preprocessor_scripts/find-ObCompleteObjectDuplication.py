@@ -19,6 +19,7 @@ FUNC_XREFS = [
         "exclude_signatures": [
             "35 02 00 C0",
             "0F BA E7 09 0F 82 ? ? ? ? 0F BA F7 09",
+            "81 ? FF FF FF 0F",
         ],
     },
 ]
