@@ -31,7 +31,7 @@ import socket
 import subprocess
 import time
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -1662,6 +1662,16 @@ def main(argv=None):
     arches = getattr(args, "arches", _parse_arches(args.arch))
     config_path = Path(args.configyaml)
     config = load_config(config_path)
+    if getattr(args, "skill", None):
+        # Only enumerate images belonging to modules that provide the selected skill.
+        modules = [
+            module for module in config.modules
+            if any(skill.name == args.skill for skill in module.skills)
+        ]
+        if not modules:
+            _progress(f"Skill '{args.skill}' not found in {config_path}")
+            return 1
+        config = replace(config, modules=modules)
     try:
         args.config_mtime_ns = config_path.stat().st_mtime_ns
     except FileNotFoundError:
