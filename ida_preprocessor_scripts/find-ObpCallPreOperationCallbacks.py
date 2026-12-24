@@ -16,7 +16,10 @@ FUNC_XREFS = [
         "exclude_strings": [],
         "exclude_unicode_strings": [],
         "exclude_gvs": [],
-        "exclude_signatures": ["0A 01 00 C0"],
+        "exclude_signatures": [
+            "0A 01 00 C0",
+            "48 8D 41 D0 48 8B D9 48 C1 E8 08",
+        ],
     },
 ]
 
