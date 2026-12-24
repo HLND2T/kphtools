@@ -553,3 +553,27 @@ modules:
       - name: ExpFirmwareTableProviderListHead
         category: gv
         data_type: uint32
+
+  - name: fltmgr
+    path:
+      - fltmgr.sys
+
+    skills:
+      - name: find-FltpOpenClientPort
+        arch: amd64
+        preprocessor_only_output:
+          - FltpOpenClientPort.yaml
+      - name: find-FltMsgPortOffsets
+        expected_input_amd64:
+          - FltpOpenClientPort.yaml
+        expected_output:
+          - FltMsgContextClientPort.yaml
+          - FltClientPortServerPort.yaml
+
+    symbols:
+      - name: FltMsgContextClientPort
+        category: struct_offset
+        data_type: uint16
+      - name: FltClientPortServerPort
+        category: struct_offset
+        data_type: uint16

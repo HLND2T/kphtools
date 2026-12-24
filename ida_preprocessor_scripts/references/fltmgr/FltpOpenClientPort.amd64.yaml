@@ -1,0 +1,678 @@
+func_name: FltpOpenClientPort
+func_va: '0x1800577c0'
+disasm_code: |-
+  PAGE:00000001800577C0                 mov     [rsp-38h+arg_8], rbx
+  PAGE:00000001800577C5                 push    rbp
+  PAGE:00000001800577C6                 push    rsi
+  PAGE:00000001800577C7                 push    rdi
+  PAGE:00000001800577C8                 push    r12
+  PAGE:00000001800577CA                 push    r13
+  PAGE:00000001800577CC                 push    r14
+  PAGE:00000001800577CE                 push    r15
+  PAGE:00000001800577D0                 mov     rbp, rsp
+  PAGE:00000001800577D3                 sub     rsp, 80h
+  PAGE:00000001800577DA                 xor     ebx, ebx
+  PAGE:00000001800577DC                 xor     eax, eax
+  PAGE:00000001800577DE                 xorps   xmm0, xmm0
+  PAGE:00000001800577E1                 mov     r15, rdx
+  PAGE:00000001800577E4                 mov     r13, rcx
+  PAGE:00000001800577E7                 mov     qword ptr [rbp+var_10], rax
+  PAGE:00000001800577EB                 mov     esi, ebx
+  PAGE:00000001800577ED                 mov     dword ptr [rbp+var_10+8], eax
+  PAGE:00000001800577F0                 movups  [rbp+var_30], xmm0
+  PAGE:00000001800577F4                 mov     [rbp+arg_0], rbx
+  PAGE:00000001800577F8                 movups  [rbp+var_20], xmm0
+  PAGE:00000001800577FC                 mov     [rbp+Object], rbx
+  PAGE:0000000180057800                 mov     [rbp+Handle], rbx
+  PAGE:0000000180057804                 cmp     [rcx+58h], ax
+  PAGE:0000000180057808                 ja      loc_180057D68
+  PAGE:000000018005780E                 mov     rdi, [rdx+18h]
+  PAGE:0000000180057812                 test    rdi, rdi
+  PAGE:0000000180057815                 jz      loc_180057D68
+  PAGE:000000018005781B                 ; Irp
+  PAGE:000000018005781B                 mov     rcx, rdx; Irp
+  PAGE:000000018005781E                 call    cs:__imp_IoIs32bitProcess
+  PAGE:0000000180057825                 nop     dword ptr [rax+rax+00h]
+  PAGE:000000018005782A                 movzx   ecx, word ptr [rdi+6]
+  PAGE:000000018005782E                 test    al, al
+  PAGE:0000000180057830                 jnz     loc_180057CFD
+  PAGE:0000000180057836                 cmp     cx, 18h
+  PAGE:000000018005783A                 jb      loc_180057D9B
+  PAGE:0000000180057840                 cmp     byte ptr [rdi+5], 7
+  PAGE:0000000180057844                 jnz     loc_180057DA5
+  PAGE:000000018005784A                 ; Length
+  PAGE:000000018005784A                 mov     r8d, 7; Length
+  PAGE:0000000180057850                 lea     rdx, aFltport; "FLTPORT"
+  PAGE:0000000180057857                 ; Source1
+  PAGE:0000000180057857                 lea     rcx, [rdi+8]; Source1
+  PAGE:000000018005785B                 call    cs:__imp_RtlCompareMemory
+  PAGE:0000000180057862                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057867                 cmp     rax, 7
+  PAGE:000000018005786B                 jnz     loc_180057DAF
+  PAGE:0000000180057871                 ; Irp
+  PAGE:0000000180057871                 mov     rcx, r15; Irp
+  PAGE:0000000180057874                 call    cs:__imp_IoIs32bitProcess
+  PAGE:000000018005787B                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057880                 test    al, al
+  PAGE:0000000180057882                 movzx   eax, word ptr [rdi+6]
+  PAGE:0000000180057886                 jz      loc_180057D48
+  PAGE:000000018005788C                 movzx   r15d, word ptr [rdi+18h]
+  PAGE:0000000180057891                 lea     r12, [rdi+20h]
+  PAGE:0000000180057895                 mov     r14d, [rdi+14h]
+  PAGE:0000000180057899                 lea     ecx, [r15+10h]
+  PAGE:000000018005789D                 cmp     ecx, eax
+  PAGE:000000018005789F                 ja      loc_180057DB9
+  PAGE:00000001800578A5                 call    cs:__imp_ExGetPreviousMode
+  PAGE:00000001800578AC                 nop     dword ptr [rax+rax+00h]
+  PAGE:00000001800578B1                 lea     rcx, [rbp+Object]
+  PAGE:00000001800578B5                 mov     r9d, 1F0001h
+  PAGE:00000001800578BB                 mov     [rsp+80h+var_48], rcx
+  PAGE:00000001800578C0                 xor     r8d, r8d
+  PAGE:00000001800578C3                 mov     [rsp+80h+CsqCompleteCanceledIrp], rbx
+  PAGE:00000001800578C8                 xor     edx, edx
+  PAGE:00000001800578CA                 mov     byte ptr [rsp+80h+CsqReleaseLock], al
+  PAGE:00000001800578CE                 mov     rcx, r14
+  PAGE:00000001800578D1                 mov     rax, cs:qword_18003B928
+  PAGE:00000001800578D8                 mov     [rsp+80h+CsqAcquireLock], rax
+  PAGE:00000001800578DD                 call    cs:__imp_ObReferenceObjectByName
+  PAGE:00000001800578E4                 nop     dword ptr [rax+rax+00h]
+  PAGE:00000001800578E9                 mov     edi, eax
+  PAGE:00000001800578EB                 test    eax, eax
+  PAGE:00000001800578ED                 js      loc_180057DC3
+  PAGE:00000001800578F3                 mov     rax, [rbp+Object]
+  PAGE:00000001800578F7                 mov     ecx, 1
+  PAGE:00000001800578FC                 lock xadd [rax+3Ch], ecx
+  PAGE:0000000180057901                 mov     rax, [rbp+Object]
+  PAGE:0000000180057905                 inc     ecx
+  PAGE:0000000180057907                 cmp     ecx, [rax+40h]
+  PAGE:000000018005790A                 jg      loc_180057DCC
+  PAGE:0000000180057910                 mov     rdx, cs:Object
+  PAGE:0000000180057917                 lea     rax, [rbp+arg_0]
+  PAGE:000000018005791B                 mov     [rsp+80h+var_40], rax
+  PAGE:0000000180057920                 lea     r8, [rbp+var_30]
+  PAGE:0000000180057924                 mov     dword ptr [rsp+80h+var_48], ebx
+  PAGE:0000000180057928                 xorps   xmm0, xmm0
+  PAGE:000000018005792B                 mov     dword ptr [rsp+80h+CsqCompleteCanceledIrp], ebx
+  PAGE:000000018005792F                 xor     r9d, r9d
+  PAGE:0000000180057932                 mov     dword ptr [rsp+80h+CsqReleaseLock], 158h
+  PAGE:000000018005793A                 xor     ecx, ecx
+  PAGE:000000018005793C                 mov     [rsp+80h+CsqAcquireLock], rbx
+  PAGE:0000000180057941                 mov     dword ptr [rbp+var_30], 30h ; '0'
+  PAGE:0000000180057948                 mov     qword ptr [rbp+var_30+8], rbx
+  PAGE:000000018005794C                 mov     dword ptr [rbp+var_20+8], 200h
+  PAGE:0000000180057953                 mov     qword ptr [rbp+var_20], rbx
+  PAGE:0000000180057957                 movdqu  [rbp+var_10], xmm0
+  PAGE:000000018005795C                 call    cs:__imp_ObCreateObject
+  PAGE:0000000180057963                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057968                 mov     edi, eax
+  PAGE:000000018005796A                 test    eax, eax
+  PAGE:000000018005796C                 js      loc_180057DD6
+  PAGE:0000000180057972                 ; void *
+  PAGE:0000000180057972                 mov     rcx, [rbp+arg_0]; void *
+  PAGE:0000000180057976                 ; Val
+  PAGE:0000000180057976                 xor     edx, edx; Val
+  PAGE:0000000180057978                 ; Size
+  PAGE:0000000180057978                 mov     r8d, 158h; Size
+  PAGE:000000018005797E                 call    memset
+  PAGE:0000000180057983                 mov     rcx, [rbp+arg_0]
+  PAGE:0000000180057987                 ; RunRef
+  PAGE:0000000180057987                 add     rcx, 20h ; ' '; RunRef
+  PAGE:000000018005798B                 call    cs:__imp_ExInitializeRundownProtection
+  PAGE:0000000180057992                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057997                 mov     rcx, [rbp+arg_0]
+  PAGE:000000018005799B                 ; State
+  PAGE:000000018005799B                 xor     r8d, r8d; State
+  PAGE:000000018005799E                 mov     dword ptr [rcx+28h], 1
+  PAGE:00000001800579A5                 ; Type
+  PAGE:00000001800579A5                 lea     edx, [r8+1]; Type
+  PAGE:00000001800579A9                 mov     [rcx+30h], rbx
+  PAGE:00000001800579AD                 mov     [rcx+38h], ebx
+  PAGE:00000001800579B0                 ; Event
+  PAGE:00000001800579B0                 add     rcx, 40h ; '@'; Event
+  PAGE:00000001800579B4                 call    cs:__imp_KeInitializeEvent
+  PAGE:00000001800579BB                 nop     dword ptr [rax+rax+00h]
+  PAGE:00000001800579C0                 mov     rdi, [rbp+arg_0]
+  PAGE:00000001800579C4                 ; State
+  PAGE:00000001800579C4                 xor     r8d, r8d; State
+  PAGE:00000001800579C7                 mov     [rdi+0E8h], ebx
+  PAGE:00000001800579CD                 ; Type
+  PAGE:00000001800579CD                 lea     edx, [r8+1]; Type
+  PAGE:00000001800579D1                 ; Event
+  PAGE:00000001800579D1                 lea     rcx, [rdi+0B8h]; Event
+  PAGE:00000001800579D8                 mov     dword ptr [rdi+0A0h], 1
+  PAGE:00000001800579E2                 mov     [rdi+0A8h], rbx
+  PAGE:00000001800579E9                 mov     [rdi+0B0h], ebx
+  PAGE:00000001800579EF                 call    cs:__imp_KeInitializeEvent
+  PAGE:00000001800579F6                 nop     dword ptr [rax+rax+00h]
+  PAGE:00000001800579FB                 lea     rax, [rdi+0D8h]
+  PAGE:0000000180057A02                 ; Count
+  PAGE:0000000180057A02                 xor     edx, edx; Count
+  PAGE:0000000180057A04                 mov     [rax+8], rax
+  PAGE:0000000180057A08                 ; Semaphore
+  PAGE:0000000180057A08                 lea     rcx, [rdi+0F8h]; Semaphore
+  PAGE:0000000180057A0F                 mov     [rax], rax
+  PAGE:0000000180057A12                 ; Limit
+  PAGE:0000000180057A12                 mov     r8d, 7FFFFFFFh; Limit
+  PAGE:0000000180057A18                 mov     dword ptr [rdi+0F0h], 0FFFFFFFFh
+  PAGE:0000000180057A22                 call    cs:__imp_KeInitializeSemaphore
+  PAGE:0000000180057A29                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057A2E                 ; Event
+  PAGE:0000000180057A2E                 lea     rcx, [rdi+118h]; Event
+  PAGE:0000000180057A35                 ; State
+  PAGE:0000000180057A35                 xor     r8d, r8d; State
+  PAGE:0000000180057A38                 ; Type
+  PAGE:0000000180057A38                 xor     edx, edx; Type
+  PAGE:0000000180057A3A                 call    cs:__imp_KeInitializeEvent
+  PAGE:0000000180057A41                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057A46                 mov     rcx, [rbp+arg_0]
+  PAGE:0000000180057A4A                 ; State
+  PAGE:0000000180057A4A                 xor     r8d, r8d; State
+  PAGE:0000000180057A4D                 ; Event
+  PAGE:0000000180057A4D                 add     rcx, 138h; Event
+  PAGE:0000000180057A54                 ; Type
+  PAGE:0000000180057A54                 xor     edx, edx; Type
+  PAGE:0000000180057A56                 call    cs:__imp_KeInitializeEvent
+  PAGE:0000000180057A5D                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057A62                 lea     rax, FltpCancelMessageWaiter
+  PAGE:0000000180057A69                 ; CsqCompleteCanceledIrp
+  PAGE:0000000180057A69                 mov     [rsp+80h+CsqCompleteCanceledIrp], rax; CsqCompleteCanceledIrp
+  PAGE:0000000180057A6E                 ; CsqPeekNextIrp
+  PAGE:0000000180057A6E                 lea     r9, FltpGetNextMessageWaiter; CsqPeekNextIrp
+  PAGE:0000000180057A75                 lea     rax, FltpReleaseMessageWaiterLock
+  PAGE:0000000180057A7C                 ; CsqReleaseLock
+  PAGE:0000000180057A7C                 mov     [rsp+80h+CsqReleaseLock], rax; CsqReleaseLock
+  PAGE:0000000180057A81                 ; CsqRemoveIrp
+  PAGE:0000000180057A81                 lea     r8, FltpRemoveMessageWaiter; CsqRemoveIrp
+  PAGE:0000000180057A88                 lea     rax, FltpAcquireMessageWaiterLock
+  PAGE:0000000180057A8F                 ; CsqInsertIrp
+  PAGE:0000000180057A8F                 lea     rdx, FltpAddMessageWaiter; CsqInsertIrp
+  PAGE:0000000180057A96                 ; CsqAcquireLock
+  PAGE:0000000180057A96                 mov     [rsp+80h+CsqAcquireLock], rax; CsqAcquireLock
+  PAGE:0000000180057A9B                 ; Csq
+  PAGE:0000000180057A9B                 lea     rcx, [rdi+60h]; Csq
+  PAGE:0000000180057A9F                 call    cs:__imp_IoCsqInitializeEx
+  PAGE:0000000180057AA6                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057AAB                 mov     r8d, 3C1h
+  PAGE:0000000180057AB1                 lea     rdx, aMinkernelFsFil_23; "minkernel\\fs\\filtermgr\\filter\\messa"...
+  PAGE:0000000180057AB8                 mov     ecx, eax
+  PAGE:0000000180057ABA                 xor     r9d, r9d
+  PAGE:0000000180057ABD                 mov     edi, eax
+  PAGE:0000000180057ABF                 call    FltpDbgStatus
+  PAGE:0000000180057AC4                 test    eax, eax
+  PAGE:0000000180057AC6                 js      loc_180057CDB
+  PAGE:0000000180057ACC                 mov     rcx, [rbp+Object]
+  PAGE:0000000180057AD0                 mov     rax, [rbp+arg_0]
+  PAGE:0000000180057AD4                 mov     [rax+10h], rcx ; 0x10 = 16 = _FLT_PORT_OBJECT->ServerPort (client from ObCreateObject, server from ObReferenceObjectByName)
+  PAGE:0000000180057AD8                 ; Object
+  PAGE:0000000180057AD8                 mov     rcx, [rbp+Object]; Object
+  PAGE:0000000180057ADC                 call    cs:__imp_ObfReferenceObject
+  PAGE:0000000180057AE3                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057AE8                 ; Object
+  PAGE:0000000180057AE8                 mov     rcx, [rbp+arg_0]; Object
+  PAGE:0000000180057AEC                 lea     rax, [rbp+Handle]
+  PAGE:0000000180057AF0                 ; PassedAccessState
+  PAGE:0000000180057AF0                 xor     edx, edx; PassedAccessState
+  PAGE:0000000180057AF2                 ; Handle
+  PAGE:0000000180057AF2                 mov     [rsp+80h+CsqReleaseLock], rax; Handle
+  PAGE:0000000180057AF7                 ; DesiredAccess
+  PAGE:0000000180057AF7                 mov     r8d, 1F0001h; DesiredAccess
+  PAGE:0000000180057AFD                 ; NewObject
+  PAGE:0000000180057AFD                 mov     [rsp+80h+CsqAcquireLock], rbx; NewObject
+  PAGE:0000000180057B02                 ; ObjectPointerBias
+  PAGE:0000000180057B02                 lea     r9d, [rdx+1]; ObjectPointerBias
+  PAGE:0000000180057B06                 call    cs:__imp_ObInsertObject
+  PAGE:0000000180057B0D                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057B12                 mov     r8d, 3E5h
+  PAGE:0000000180057B18                 lea     rdx, aMinkernelFsFil_23; "minkernel\\fs\\filtermgr\\filter\\messa"...
+  PAGE:0000000180057B1F                 mov     ecx, eax
+  PAGE:0000000180057B21                 xor     r9d, r9d
+  PAGE:0000000180057B24                 mov     edi, eax
+  PAGE:0000000180057B26                 call    FltpDbgStatus
+  PAGE:0000000180057B2B                 test    eax, eax
+  PAGE:0000000180057B2D                 js      loc_180057DDF
+  PAGE:0000000180057B33                 ; Object
+  PAGE:0000000180057B33                 mov     rcx, [rbp+Object]; Object
+  PAGE:0000000180057B37                 call    cs:__imp_ObfDereferenceObject
+  PAGE:0000000180057B3E                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057B43                 xor     edx, edx
+  PAGE:0000000180057B45                 mov     [rbp+Object], rbx
+  PAGE:0000000180057B49                 mov     ecx, 0F10Dh
+  PAGE:0000000180057B4E                 call    FltpAllocateFltCcb
+  PAGE:0000000180057B53                 mov     rsi, rax
+  PAGE:0000000180057B56                 test    rax, rax
+  PAGE:0000000180057B59                 jz      loc_180057DE8
+  PAGE:0000000180057B5F                 mov     rax, [rbp+arg_0]
+  PAGE:0000000180057B63                 ; Event
+  PAGE:0000000180057B63                 lea     rcx, [rsi+28h]; Event
+  PAGE:0000000180057B67                 mov     [rsi+8], rax ; 0x8 = 8 = _FLT_CCB->Data.Port.Port (CCB from FltpAllocateFltCcb, same client as ObInsertObject)
+  PAGE:0000000180057B6B                 ; State
+  PAGE:0000000180057B6B                 xor     r8d, r8d; State
+  PAGE:0000000180057B6E                 mov     [rsi+58h], ebx
+  PAGE:0000000180057B71                 mov     dword ptr [rsi+10h], 1
+  PAGE:0000000180057B78                 mov     [rsi+18h], rbx
+  PAGE:0000000180057B7C                 ; Type
+  PAGE:0000000180057B7C                 lea     edx, [r8+1]; Type
+  PAGE:0000000180057B80                 mov     [rsi+20h], ebx
+  PAGE:0000000180057B83                 call    cs:__imp_KeInitializeEvent
+  PAGE:0000000180057B8A                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057B8F                 lea     rax, [rsi+48h]
+  PAGE:0000000180057B93                 mov     [rax+8], rax
+  PAGE:0000000180057B97                 mov     [rax], rax
+  PAGE:0000000180057B9A                 mov     rax, [rbp+arg_0]
+  PAGE:0000000180057B9E                 mov     rcx, [rax+10h] ; 0x10 = 16 = _FLT_PORT_OBJECT->ServerPort
+  PAGE:0000000180057BA2                 ; FltObject
+  PAGE:0000000180057BA2                 mov     rcx, [rcx+28h]; FltObject
+  PAGE:0000000180057BA6                 call    FltObjectReference
+  PAGE:0000000180057BAB                 mov     r8d, 419h
+  PAGE:0000000180057BB1                 mov     [rsp+80h+CsqAcquireLock], rbx
+  PAGE:0000000180057BB6                 mov     r9d, 0C01C000Bh
+  PAGE:0000000180057BBC                 lea     rdx, aMinkernelFsFil_23; "minkernel\\fs\\filtermgr\\filter\\messa"...
+  PAGE:0000000180057BC3                 mov     ecx, eax
+  PAGE:0000000180057BC5                 mov     edi, eax
+  PAGE:0000000180057BC7                 call    FltpDbgStatus
+  PAGE:0000000180057BCC                 test    eax, eax
+  PAGE:0000000180057BCE                 js      loc_180057CDB
+  PAGE:0000000180057BD4                 mov     edx, 10h
+  PAGE:0000000180057BD9                 mov     r8d, 70634D46h
+  PAGE:0000000180057BDF                 lea     ecx, [rdx+30h]
+  PAGE:0000000180057BE2                 call    cs:__imp_ExAllocatePool2
+  PAGE:0000000180057BE9                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057BEE                 mov     r14, rax
+  PAGE:0000000180057BF1                 test    rax, rax
+  PAGE:0000000180057BF4                 jz      loc_180057E06
+  PAGE:0000000180057BFA                 ; Object
+  PAGE:0000000180057BFA                 mov     rcx, [rbp+arg_0]; Object
+  PAGE:0000000180057BFE                 call    cs:__imp_ObfReferenceObject
+  PAGE:0000000180057C05                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057C0A                 mov     rcx, [rbp+Handle]
+  PAGE:0000000180057C0E                 mov     r9d, r15d
+  PAGE:0000000180057C11                 mov     [r14], rcx
+  PAGE:0000000180057C14                 mov     rcx, [rbp+arg_0]
+  PAGE:0000000180057C18                 mov     [r14+8], rcx ; 0x8 = 8 = _FLT_PORT->Port in a separate pool allocation, not the CCB
+  PAGE:0000000180057C1C                 mov     rcx, [rbp+arg_0]
+  PAGE:0000000180057C20                 mov     rdx, [rcx+10h] ; 0x10 = 16 = _FLT_PORT_OBJECT->ServerPort
+  PAGE:0000000180057C24                 add     rcx, 18h
+  PAGE:0000000180057C28                 mov     [rsp+80h+CsqAcquireLock], rcx
+  PAGE:0000000180057C2D                 test    r15d, r15d
+  PAGE:0000000180057C30                 mov     rcx, r14
+  PAGE:0000000180057C33                 cmovnz  rbx, r12
+  PAGE:0000000180057C37                 mov     rax, [rdx+10h] ; 0x10 = 16 = _FLT_SERVER_PORT_OBJECT->ConnectNotify
+  PAGE:0000000180057C3B                 mov     r8, rbx
+  PAGE:0000000180057C3E                 mov     rdx, [rdx+30h]
+  PAGE:0000000180057C42                 call    _guard_dispatch_icall
+  PAGE:0000000180057C47                 mov     r8d, 430h
+  PAGE:0000000180057C4D                 lea     rdx, aMinkernelFsFil_23; "minkernel\\fs\\filtermgr\\filter\\messa"...
+  PAGE:0000000180057C54                 xor     r9d, r9d
+  PAGE:0000000180057C57                 mov     ecx, eax
+  PAGE:0000000180057C59                 mov     edi, eax
+  PAGE:0000000180057C5B                 call    FltpDbgStatus
+  PAGE:0000000180057C60                 test    eax, eax
+  PAGE:0000000180057C62                 js      loc_180057D72
+  PAGE:0000000180057C68                 mov     r14, [rbp+arg_0]
+  PAGE:0000000180057C6C                 mov     [r13+20h], rsi ; 0x20 = 32 = _FILE_OBJECT->FsContext2 receives the same CCB as the Data.Port.Port store
+  PAGE:0000000180057C70                 mov     rax, [r14+10h] ; 0x10 = 16 = _FLT_PORT_OBJECT->ServerPort
+  PAGE:0000000180057C74                 mov     rbx, [rax+28h]
+  PAGE:0000000180057C78                 add     rbx, 260h
+  PAGE:0000000180057C7F                 ; FastMutex
+  PAGE:0000000180057C7F                 mov     rcx, rbx; FastMutex
+  PAGE:0000000180057C82                 call    cs:__imp_ExAcquireFastMutex
+  PAGE:0000000180057C89                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057C8E                 test    byte ptr [rbx+48h], 1
+  PAGE:0000000180057C92                 jnz     loc_180057DF2
+  PAGE:0000000180057C98                 add     dword ptr [rbx+48h], 2
+  PAGE:0000000180057C9C                 lea     rax, [rbx+38h]
+  PAGE:0000000180057CA0                 mov     rcx, [rax+8]
+  PAGE:0000000180057CA4                 cmp     [rcx], rax
+  PAGE:0000000180057CA7                 jnz     loc_180057D41
+  PAGE:0000000180057CAD                 mov     [r14+8], rcx
+  PAGE:0000000180057CB1                 mov     [r14], rax
+  PAGE:0000000180057CB4                 mov     [rcx], r14
+  PAGE:0000000180057CB7                 ; FastMutex
+  PAGE:0000000180057CB7                 mov     rcx, rbx; FastMutex
+  PAGE:0000000180057CBA                 mov     [rax+8], r14
+  PAGE:0000000180057CBE                 call    cs:__imp_ExReleaseFastMutex
+  PAGE:0000000180057CC5                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057CCA                 mov     rax, [rbp+arg_0]
+  PAGE:0000000180057CCE                 mov     rcx, [rax+10h] ; 0x10 = 16 = _FLT_PORT_OBJECT->ServerPort
+  PAGE:0000000180057CD2                 ; FltObject
+  PAGE:0000000180057CD2                 mov     rcx, [rcx+28h]; FltObject
+  PAGE:0000000180057CD6                 call    FltObjectDereference
+  PAGE:0000000180057CDB                 test    edi, edi
+  PAGE:0000000180057CDD                 js      short loc_180057D0C
+  PAGE:0000000180057CDF                 mov     rbx, [rsp+80h+arg_8]
+  PAGE:0000000180057CE7                 mov     eax, edi
+  PAGE:0000000180057CE9                 add     rsp, 80h
+  PAGE:0000000180057CF0                 pop     r15
+  PAGE:0000000180057CF2                 pop     r14
+  PAGE:0000000180057CF4                 pop     r13
+  PAGE:0000000180057CF6                 pop     r12
+  PAGE:0000000180057CF8                 pop     rdi
+  PAGE:0000000180057CF9                 pop     rsi
+  PAGE:0000000180057CFA                 pop     rbp
+  PAGE:0000000180057CFB                 retn
+  PAGE:0000000180057CFD                 cmp     cx, 10h
+  PAGE:0000000180057D01                 jnb     loc_180057840
+  PAGE:0000000180057D07                 mov     edi, 0C0000022h
+  PAGE:0000000180057D0C                 ; Object
+  PAGE:0000000180057D0C                 mov     rcx, [rbp+arg_0]; Object
+  PAGE:0000000180057D10                 test    rcx, rcx
+  PAGE:0000000180057D13                 jnz     loc_180057E10
+  PAGE:0000000180057D19                 ; Handle
+  PAGE:0000000180057D19                 mov     rcx, [rbp+Handle]; Handle
+  PAGE:0000000180057D1D                 test    rcx, rcx
+  PAGE:0000000180057D20                 jz      loc_180057E21
+  PAGE:0000000180057D26                 call    cs:__imp_ZwClose
+  PAGE:0000000180057D2D                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057D32                 test    rsi, rsi
+  PAGE:0000000180057D35                 jz      short loc_180057CDF
+  PAGE:0000000180057D37                 ; P
+  PAGE:0000000180057D37                 mov     rcx, rsi; P
+  PAGE:0000000180057D3A                 call    FltpFreeFltCcb
+  PAGE:0000000180057D3F                 jmp     short loc_180057CDF
+  PAGE:0000000180057D41                 mov     ecx, 3
+  PAGE:0000000180057D46                 ; Win8: RtlFailFast(ecx)
+  PAGE:0000000180057D46                 int     29h; Win8: RtlFailFast(ecx)
+  PAGE:0000000180057D48                 movzx   r15d, word ptr [rdi+20h]
+  PAGE:0000000180057D4D                 lea     r12, [rdi+28h]
+  PAGE:0000000180057D51                 mov     r14, [rdi+10h]
+  PAGE:0000000180057D55                 lea     ecx, [r15+18h]
+  PAGE:0000000180057D59                 cmp     ecx, eax
+  PAGE:0000000180057D5B                 jbe     loc_1800578A5
+  PAGE:0000000180057D61                 mov     edi, 0C0000022h
+  PAGE:0000000180057D66                 jmp     short loc_180057D0C
+  PAGE:0000000180057D68                 mov     edi, 0C0000022h
+  PAGE:0000000180057D6D                 jmp     loc_180057CDF
+  PAGE:0000000180057D72                 ; Object
+  PAGE:0000000180057D72                 mov     rcx, [rbp+arg_0]; Object
+  PAGE:0000000180057D76                 call    cs:__imp_ObfDereferenceObject
+  PAGE:0000000180057D7D                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057D82                 ; Tag
+  PAGE:0000000180057D82                 mov     edx, 70634D46h; Tag
+  PAGE:0000000180057D87                 ; P
+  PAGE:0000000180057D87                 mov     rcx, r14; P
+  PAGE:0000000180057D8A                 call    cs:__imp_ExFreePoolWithTag
+  PAGE:0000000180057D91                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057D96                 jmp     loc_180057CCA
+  PAGE:0000000180057D9B                 mov     edi, 0C0000022h
+  PAGE:0000000180057DA0                 jmp     loc_180057D0C
+  PAGE:0000000180057DA5                 mov     edi, 0C0000022h
+  PAGE:0000000180057DAA                 jmp     loc_180057D0C
+  PAGE:0000000180057DAF                 mov     edi, 0C0000022h
+  PAGE:0000000180057DB4                 jmp     loc_180057D0C
+  PAGE:0000000180057DB9                 mov     edi, 0C0000022h
+  PAGE:0000000180057DBE                 jmp     loc_180057D0C
+  PAGE:0000000180057DC3                 mov     [rbp+Object], rbx
+  PAGE:0000000180057DC7                 jmp     loc_180057D0C
+  PAGE:0000000180057DCC                 mov     edi, 0C0000246h
+  PAGE:0000000180057DD1                 jmp     loc_180057D0C
+  PAGE:0000000180057DD6                 mov     [rbp+arg_0], rbx
+  PAGE:0000000180057DDA                 jmp     loc_180057D0C
+  PAGE:0000000180057DDF                 mov     [rbp+arg_0], rbx
+  PAGE:0000000180057DE3                 jmp     loc_180057CDB
+  PAGE:0000000180057DE8                 mov     edi, 0C000009Ah
+  PAGE:0000000180057DED                 jmp     loc_180057D0C
+  PAGE:0000000180057DF2                 ; FastMutex
+  PAGE:0000000180057DF2                 mov     rcx, rbx; FastMutex
+  PAGE:0000000180057DF5                 call    cs:__imp_ExReleaseFastMutex
+  PAGE:0000000180057DFC                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057E01                 jmp     loc_180057CCA
+  PAGE:0000000180057E06                 mov     edi, 0C000009Ah
+  PAGE:0000000180057E0B                 jmp     loc_180057CCA
+  PAGE:0000000180057E10                 call    cs:__imp_ObfDereferenceObject
+  PAGE:0000000180057E17                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057E1C                 jmp     loc_180057D19
+  PAGE:0000000180057E21                 mov     rax, [rbp+Object]
+  PAGE:0000000180057E25                 test    rax, rax
+  PAGE:0000000180057E28                 jz      loc_180057D32
+  PAGE:0000000180057E2E                 lock dec dword ptr [rax+3Ch]
+  PAGE:0000000180057E32                 ; Object
+  PAGE:0000000180057E32                 mov     rcx, [rbp+Object]; Object
+  PAGE:0000000180057E36                 call    cs:__imp_ObfDereferenceObject
+  PAGE:0000000180057E3D                 nop     dword ptr [rax+rax+00h]
+  PAGE:0000000180057E42                 jmp     loc_180057D32
+procedure: |-
+  __int64 __fastcall FltpOpenClientPort(__int64 a1, IRP *a2)
+  {
+    LIST_ENTRY *v2; // rbx
+    __int64 FltCcb; // rsi
+    struct _IRP *MasterIrp; // rdi
+    BOOLEAN v7; // al
+    unsigned __int16 v8; // cx
+    bool v9; // zf
+    unsigned int v10; // eax
+    unsigned int Flink_low; // r15d
+    LIST_ENTRY *p_Blink; // r12
+    __int64 v13; // r14
+    __int64 inserted; // rdi
+    signed __int32 v15; // ecx
+    char *v16; // rcx
+    char *v17; // rdi
+    void **Pool2; // r14
+    struct _FAST_MUTEX *v19; // r14
+    struct _FAST_MUTEX *v20; // rbx
+    struct _FAST_MUTEX **Owner; // rcx
+    KPROCESSOR_MODE CsqReleaseLock; // [rsp+28h] [rbp-58h]
+    __int128 v24; // [rsp+50h] [rbp-30h] BYREF
+    __int128 v25; // [rsp+60h] [rbp-20h]
+    __int128 v26; // [rsp+70h] [rbp-10h]
+    PVOID v27; // [rsp+C0h] [rbp+40h] BYREF
+    PVOID Object; // [rsp+D0h] [rbp+50h] BYREF
+    void *Handle; // [rsp+D8h] [rbp+58h] BYREF
+
+    v2 = nullptr;
+    *(_QWORD *)&v26 = 0;
+    FltCcb = 0;
+    DWORD2(v26) = 0;
+    v24 = 0;
+    v27 = nullptr;
+    v25 = 0;
+    Object = nullptr;
+    Handle = nullptr;
+    if ( *(_WORD *)(a1 + 88) || (MasterIrp = a2->AssociatedIrp.MasterIrp) == nullptr ) // 0x58 = 88 = _FILE_OBJECT->FileName.Length, IRP AssociatedIrp.SystemBuffer contains the EA
+    {
+      LODWORD(inserted) = -1073741790;
+      return (unsigned int)inserted;
+    }
+    v7 = IoIs32bitProcess(a2);
+    v8 = *(&MasterIrp->Size + 2);
+    if ( v7 )
+    {
+      if ( v8 < 0x10u )
+      {
+        LODWORD(inserted) = -1073741790;
+        goto LABEL_28;
+      }
+    }
+    else if ( v8 < 0x18u )
+    {
+      LODWORD(inserted) = -1073741790;
+      goto LABEL_28;
+    }
+    if ( *((_BYTE *)&MasterIrp->Size + 3) != 7 )
+    {
+      LODWORD(inserted) = -1073741790;
+      goto LABEL_28;
+    }
+    if ( RtlCompareMemory(&MasterIrp->MdlAddress, "FLTPORT", 7u) != 7 )
+    {
+      LODWORD(inserted) = -1073741790;
+      goto LABEL_28;
+    }
+    v9 = IoIs32bitProcess(a2) == 0;
+    v10 = *(&MasterIrp->Size + 2);
+    if ( v9 )
+    {
+      Flink_low = LOWORD(MasterIrp->ThreadListEntry.Flink);
+      p_Blink = (LIST_ENTRY *)&MasterIrp->ThreadListEntry.Blink;
+      v13 = *(_QWORD *)&MasterIrp->Flags;
+      if ( Flink_low + 24 > v10 )
+      {
+        LODWORD(inserted) = -1073741790;
+        goto LABEL_28;
+      }
+    }
+    else
+    {
+      Flink_low = LOWORD(MasterIrp->AssociatedIrp.MasterIrp);
+      p_Blink = &MasterIrp->ThreadListEntry;
+      v13 = *(&MasterIrp->Flags + 1);
+      if ( Flink_low + 16 > v10 )
+      {
+        LODWORD(inserted) = -1073741790;
+        goto LABEL_28;
+      }
+    }
+    CsqReleaseLock = ExGetPreviousMode();
+    LODWORD(inserted) = ObReferenceObjectByName(v13, 0, 0, 2031617, qword_18003B928, CsqReleaseLock, 0, &Object); // Object = named _FLT_SERVER_PORT_OBJECT *
+    if ( (int)inserted < 0 )
+    {
+      Object = nullptr;
+    }
+    else
+    {
+      v15 = _InterlockedIncrement((volatile signed __int32 *)Object + 15); // 0x3C = 60 = _FLT_SERVER_PORT_OBJECT->NumberOfConnections
+      if ( v15 > *((_DWORD *)Object + 16) ) // 0x40 = 64 = _FLT_SERVER_PORT_OBJECT->MaxConnections
+      {
+        LODWORD(inserted) = -1073741242;
+      }
+      else
+      {
+        LODWORD(v24) = 48;
+        *((_QWORD *)&v24 + 1) = 0;
+        DWORD2(v25) = 512;
+        *(_QWORD *)&v25 = 0;
+        v26 = 0;
+        LODWORD(inserted) = ObCreateObject(0, ::Object, &v24, 0, 0, 344, 0, 0, &v27); // v27 = new client _FLT_PORT_OBJECT *
+        if ( (int)inserted < 0 )
+        {
+          v27 = nullptr;
+        }
+        else
+        {
+          memset(v27, 0, 0x158u);
+          ExInitializeRundownProtection((PEX_RUNDOWN_REF)v27 + 4); // 0x20 = 32 = _FLT_PORT_OBJECT->MsgNotifRundownRef
+          v16 = (char *)v27;
+          *((_DWORD *)v27 + 10) = 1; // 0x28 = 40 = _FLT_PORT_OBJECT->Lock, fast mutex initialization below
+          *((_QWORD *)v16 + 6) = 0;
+          *((_DWORD *)v16 + 14) = 0;
+          KeInitializeEvent((PRKEVENT)(v16 + 64), SynchronizationEvent, 0);
+          v17 = (char *)v27;
+          *((_DWORD *)v27 + 58) = 0; // 0xE8 = 232 = _FLT_PORT_OBJECT->MsgQ.WaiterQ.mCount
+          *((_DWORD *)v17 + 40) = 1; // 0xA0 = 160 = _FLT_PORT_OBJECT->MsgQ.WaiterQ.mLock
+          *((_QWORD *)v17 + 21) = 0;
+          *((_DWORD *)v17 + 44) = 0;
+          KeInitializeEvent((PRKEVENT)(v17 + 184), SynchronizationEvent, 0);
+          *((_QWORD *)v17 + 28) = v17 + 216; // 0xD8 = 216 = _FLT_PORT_OBJECT->MsgQ.WaiterQ.mList, initialize both links
+          *((_QWORD *)v17 + 27) = v17 + 216;
+          *((_DWORD *)v17 + 60) = -1; // 0xF0 = 240 = _FLT_PORT_OBJECT->MsgQ.MinimumWaiterLength
+          KeInitializeSemaphore((PRKSEMAPHORE)(v17 + 248), 0, 0x7FFFFFFF); // 0xF8 = 248 = _FLT_PORT_OBJECT->MsgQ.Semaphore
+          KeInitializeEvent((PRKEVENT)(v17 + 280), NotificationEvent, 0); // 0x118 = 280 = _FLT_PORT_OBJECT->MsgQ.Event
+          KeInitializeEvent((PRKEVENT)v27 + 13, NotificationEvent, 0); // 0x138 = 312 = _FLT_PORT_OBJECT->DisconnectEvent
+          inserted = (unsigned int)IoCsqInitializeEx( // 0x60 = 96 = _FLT_PORT_OBJECT->MsgQ.Csq
+                                     (PIO_CSQ)(v17 + 96),
+                                     FltpAddMessageWaiter,
+                                     FltpRemoveMessageWaiter,
+                                     FltpGetNextMessageWaiter,
+                                     FltpAcquireMessageWaiterLock,
+                                     FltpReleaseMessageWaiterLock,
+                                     FltpCancelMessageWaiter);
+          if ( (int)FltpDbgStatus(inserted, "minkernel\\fs\\filtermgr\\filter\\messagesup.c", 961, 0) < 0 )
+            goto LABEL_24;
+          *((_QWORD *)v27 + 2) = Object; // 0x10 = 16 = _FLT_PORT_OBJECT->ServerPort, store the named server in the new client before ObInsertObject
+          ObfReferenceObject(Object);
+          inserted = (unsigned int)ObInsertObject(v27, nullptr, 0x1F0001u, 1u, nullptr, &Handle);
+          if ( (int)FltpDbgStatus(inserted, "minkernel\\fs\\filtermgr\\filter\\messagesup.c", 997, 0) < 0 )
+          {
+            v27 = nullptr;
+            goto LABEL_24;
+          }
+          ObfDereferenceObject(Object);
+          Object = nullptr;
+          FltCcb = FltpAllocateFltCcb(61709, 0); // _FLT_CCB * for the connection
+          if ( FltCcb )
+          {
+            *(_QWORD *)(FltCcb + 8) = v27; // 0x8 = 8 = _FLT_CCB->Data.Port.Port, client pointer relative to the entire CCB
+            *(_DWORD *)(FltCcb + 88) = 0; // 0x58 = 88 = _FLT_CCB->Data.Port.ReplyWaiterList.mCount
+            *(_DWORD *)(FltCcb + 16) = 1; // 0x10 = 16 = _FLT_CCB->Data.Port.ReplyWaiterList.mLock
+            *(_QWORD *)(FltCcb + 24) = 0;
+            *(_DWORD *)(FltCcb + 32) = 0;
+            KeInitializeEvent((PRKEVENT)(FltCcb + 40), SynchronizationEvent, 0);
+            *(_QWORD *)(FltCcb + 80) = FltCcb + 72; // 0x48 = 72 = _FLT_CCB->Data.Port.ReplyWaiterList.mList, initialize both links
+            *(_QWORD *)(FltCcb + 72) = FltCcb + 72;
+            inserted = (unsigned int)FltObjectReference(*(PVOID *)(*((_QWORD *)v27 + 2) + 40LL)); // 0x28 = 40 = _FLT_SERVER_PORT_OBJECT->Filter via client->ServerPort
+            if ( (int)FltpDbgStatus(inserted, "minkernel\\fs\\filtermgr\\filter\\messagesup.c", 1049, 3223060491LL) >= 0 )
+            {
+              Pool2 = (void **)ExAllocatePool2(64, 16, 1885556038);
+              if ( Pool2 )
+              {
+                ObfReferenceObject(v27);
+                *Pool2 = Handle;
+                Pool2[1] = v27; // 0x8 = 8 = _FLT_PORT->Port, distinct from the connection CCB
+                if ( Flink_low )
+                  v2 = p_Blink;
+                inserted = (*(unsigned int (__fastcall **)(void **, _QWORD, LIST_ENTRY *, _QWORD, char *))(*((_QWORD *)v27 + 2) + 16LL))(
+                             Pool2,
+                             *(_QWORD *)(*((_QWORD *)v27 + 2) + 48LL), // 0x30 = 48 = _FLT_SERVER_PORT_OBJECT->Cookie
+                             v2,
+                             Flink_low,
+                             (char *)v27 + 24); // 0x18 = 24 = _FLT_PORT_OBJECT->Cookie
+                if ( (int)FltpDbgStatus(inserted, "minkernel\\fs\\filtermgr\\filter\\messagesup.c", 1072, 0) < 0 )
+                {
+                  ObfDereferenceObject(v27);
+                  ExFreePoolWithTag(Pool2, 0x70634D46u);
+                }
+                else
+                {
+                  v19 = (struct _FAST_MUTEX *)v27;
+                  *(_QWORD *)(a1 + 32) = FltCcb; // 0x20 = 32 = _FILE_OBJECT->FsContext2 receives the connection CCB
+                  v20 = (struct _FAST_MUTEX *)(*(_QWORD *)(*(_QWORD *)&v19->Contention + 40LL) + 608LL);
+                  ExAcquireFastMutex(v20);
+                  if ( (v20[1].Contention & 1) != 0 )
+                  {
+                    ExReleaseFastMutex(v20);
+                  }
+                  else
+                  {
+                    v20[1].Contention += 2;
+                    Owner = (struct _FAST_MUTEX **)v20[1].Owner;
+                    if ( *Owner != &v20[1] )
+                      __fastfail(3u);
+                    v19->Owner = Owner; // 0x0 = 0 = _FLT_PORT_OBJECT->FilterLink, insert client into the filter list
+                    *(_QWORD *)&v19->Count = v20 + 1;
+                    *Owner = v19;
+                    v20[1].Owner = v19;
+                    ExReleaseFastMutex(v20);
+                  }
+                }
+              }
+              else
+              {
+                LODWORD(inserted) = -1073741670;
+              }
+              FltObjectDereference(*(PVOID *)(*((_QWORD *)v27 + 2) + 40LL));
+            }
+  LABEL_24:
+            if ( (int)inserted >= 0 )
+              return (unsigned int)inserted;
+            goto LABEL_28;
+          }
+          LODWORD(inserted) = -1073741670;
+        }
+      }
+    }
+  LABEL_28:
+    if ( v27 )
+      ObfDereferenceObject(v27);
+    if ( Handle )
+    {
+      ZwClose(Handle);
+    }
+    else if ( Object )
+    {
+      _InterlockedDecrement((volatile signed __int32 *)Object + 15); // 0x3C = 60 = _FLT_SERVER_PORT_OBJECT->NumberOfConnections
+      ObfDereferenceObject(Object);
+    }
+    if ( FltCcb )
+      FltpFreeFltCcb((PVOID)FltCcb);
+    return (unsigned int)inserted;
+  }
