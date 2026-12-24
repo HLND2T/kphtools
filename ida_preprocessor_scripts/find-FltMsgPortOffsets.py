@@ -8,10 +8,13 @@ from uuid import UUID
 import yaml
 
 import download_symbols
+import ida_mcp_resolver
+import ida_preprocessor_common
 import llvm_tools
+from ida_preprocessor_scripts.flt_port import OPEN_CLIENT_PORT, locate_open_client_port
 from ida_skill_preprocessor import PREPROCESS_STATUS_FAILED, PREPROCESS_STATUS_SUCCESS
 from pdb_resolver import LLVM_PDBUTIL_TIMEOUT_SECONDS
-from symbol_artifacts import artifact_path, write_struct_yaml
+from symbol_artifacts import artifact_path, load_artifact, write_struct_yaml
 
 
 CLIENT = "FltMsgContextClientPort"
@@ -22,6 +25,31 @@ STRUCT_METADATA = {
 }
 FIRST_NON_SIMPLE_TYPE = 0x1000
 UNSUPPORTED_OFFSET = 0xFFFF
+POINTER_SIZE = 8
+REGISTER = r"r(?:[abcd]x|[sd]i|[89]|1[0-5])"
+STORE_POINTER = rf"(?i)mov\s+(?:qword ptr )?\[{REGISTER}(?:\s*\+\s*[0-9a-f]+h?)?\],\s*{REGISTER}"
+STORE_RULES = {
+    CLIENT: (
+        "Store the ObCreateObject client pointer in the CCB later assigned to "
+        "FileObject->FsContext2. Exclude the separate pool allocation holding the handle."
+    ),
+    SERVER: (
+        "Store the ObReferenceObjectByName server pointer in the newly created "
+        "client before ObInsertObject. Exclude callback loads."
+    ),
+}
+LLM_DECOMPILE = [
+    {
+        "symbol_name": name,
+        "prompt_path": "prompt/call_llm_decompile.md",
+        "reference_yaml_paths": ["references/fltmgr/FltpOpenClientPort.{arch}.yaml"],
+        "expected_result_sections": ["found_struct_offset"],
+        "dependency_policy": {"FltpOpenClientPort.yaml": "required"},
+        "expected_size": POINTER_SIZE,
+        "instruction_rules": [{"regex": STORE_POINTER, "text": rule}],
+    }
+    for name, rule in STORE_RULES.items()
+]
 
 
 def _resolve_offsets(records: list[dict]) -> dict[str, int]:
@@ -90,16 +118,72 @@ def _read_offsets(pdb_path: Path, mtime_ns: int, signature: str) -> dict[str, in
     return _resolve_offsets(pdb["TpiStream"]["Records"])
 
 
+async def _decompile_offsets(session, binary_dir: Path, debug, llm_config):
+    if ida_preprocessor_common.arch_from_binary_dir(binary_dir) != "amd64":
+        return None
+    if not llm_config or not llm_config.get("model") or not llm_config.get("api_key"):
+        return None
+    anchor_path = artifact_path(binary_dir, OPEN_CLIENT_PORT)
+    anchor = load_artifact(anchor_path) if anchor_path.is_file() else {}
+    if (
+        anchor.get("func_name") != OPEN_CLIENT_PORT
+        or not isinstance(anchor.get("func_va"), int)
+        or not isinstance(anchor.get("func_rva"), int)
+    ):
+        # Running only -skill find-FltMsgPortOffsets skips the producer.
+        anchor = await locate_open_client_port(session, binary_dir, debug)
+    if not anchor:
+        return None
+    image_base = anchor["func_va"] - anchor["func_rva"]
+    context = ida_preprocessor_common._prepare_llm_decompile_context(
+        llm_decompile_specs=LLM_DECOMPILE,
+        llm_config=llm_config,
+        desired_fields_by_symbol={name: ["offset"] for name in STRUCT_METADATA},
+        struct_metadata=STRUCT_METADATA,
+        binary_dir=binary_dir,
+        debug=debug,
+    )
+    if context is None:
+        return None
+    specs, config = context
+    # Both queries share a validated batch. Publish neither on a partial match.
+    offsets = {}
+    for name, metadata in STRUCT_METADATA.items():
+        payload = await ida_mcp_resolver.resolve_symbol_via_llm_decompile(
+            session=session,
+            symbol_name=name,
+            category="struct_offset",
+            binary_dir=binary_dir,
+            image_base=image_base,
+            llm_decompile_specs=specs,
+            llm_config=config,
+            struct_metadata=metadata,
+            debug=debug,
+        )
+        if not payload or "bit_offset" in payload:
+            return None
+        offset = payload["offset"]
+        if not 0 <= offset < UNSUPPORTED_OFFSET or offset % POINTER_SIZE:
+            return None
+        offsets[name] = offset
+    return offsets
+
+
 async def preprocess_skill(session, skill, symbol, binary_dir, pdb_path, debug, llm_config):
     name = symbol["name"] if isinstance(symbol, dict) else symbol.name
     if name not in STRUCT_METADATA:
         return PREPROCESS_STATUS_FAILED
     try:
-        info = download_symbols.parse_pdb_info(str(Path(binary_dir) / "fltmgr.sys"))
-        if not info or not pdb_path:
-            raise ValueError("missing CodeView information or PDB")
-        path = Path(pdb_path)
-        offsets = _read_offsets(path, path.stat().st_mtime_ns, info["signature"])
+        if pdb_path is None:
+            offsets = await _decompile_offsets(session, Path(binary_dir), debug, llm_config)
+            if offsets is None:
+                raise ValueError("no verified x64 port offsets")
+        else:
+            info = download_symbols.parse_pdb_info(str(Path(binary_dir) / "fltmgr.sys"))
+            if not info:
+                raise ValueError("missing CodeView information")
+            path = Path(pdb_path)
+            offsets = _read_offsets(path, path.stat().st_mtime_ns, info["signature"])
     except (KeyError, ValueError, TypeError, subprocess.CalledProcessError, yaml.YAMLError) as exc:
         # Keep both fields unsupported together. Never guess via agent fallback.
         print(f"    Preprocess: unsupported fltmgr port layout for {binary_dir}: {exc}")
